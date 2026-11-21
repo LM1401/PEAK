@@ -64,6 +64,18 @@ class AddonStreamApiClientTest {
     }
 
     @Test
+    fun buildStreamUrl_withQueryParamsAndFragments_preservesThem() {
+        val url = AddonStreamApiClient.buildStreamUrl("https://addon.com/manifest.json?token=123#fragment", "movie", "tt123")
+        assertEquals("https://addon.com/stream/movie/tt123.json?token=123#fragment", url)
+    }
+
+    @Test
+    fun buildStreamUrl_noManifestSuffix_appendsStreamCorrectly() {
+        val url = AddonStreamApiClient.buildStreamUrl("https://addon.com", "movie", "tt123")
+        assertEquals("https://addon.com/stream/movie/tt123.json", url)
+    }
+
+    @Test
     fun buildStreamUrl_stremioScheme_convertsToHttps() {
         val url = AddonStreamApiClient.buildStreamUrl("stremio://torrentio.strem.fun/manifest.json", "movie", "tt15239678")
         assertEquals("https://torrentio.strem.fun/stream/movie/tt15239678.json", url)

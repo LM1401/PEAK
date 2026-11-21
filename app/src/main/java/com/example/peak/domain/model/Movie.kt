@@ -52,6 +52,8 @@ data class Movie(
     val videoUrl: String? = null,
     val subTitle: String? = null, // e.g. "S3 E4 • Old Friends"
     val info: String? = null,     // e.g. "20m left"
+    val season: Int? = null,
+    val episode: Int? = null,
     val isEnriched: Boolean = false,
     val isFullyEnriched: Boolean = false, // True if expensive fields like cast are populated
     val imdbId: String? = null

@@ -514,7 +514,7 @@ class MovieRepositoryImpl(
             return Result.failure(IllegalArgumentException("Media ID cannot be blank"))
         }
 
-        val mediaResult = getMediaById(trimmedId, type)
+        val mediaResult = getMediaById(trimmedId, type, requireFullDetails = true)
         return mediaResult.fold(
             onSuccess = { movie ->
                 val imdb = movie.imdbId?.trim()

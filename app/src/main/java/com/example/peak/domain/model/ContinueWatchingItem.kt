@@ -56,7 +56,9 @@ data class ContinueWatchingItem(
             backdropUrl = backdropPath ?: "",
             description = "",
             subTitle = sub,
-            info = infoText
+            info = infoText,
+            season = season,
+            episode = episode
         )
     }
 }

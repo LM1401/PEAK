@@ -30,7 +30,9 @@ class PlayerViewModel @JvmOverloads constructor(
         val headers: Map<String, String> = emptyMap(),
         val resumePosition: Long,
         val token: Int,
-        val title: String? = null
+        val title: String? = null,
+        val season: Int? = null,
+        val episode: Int? = null
     )
 
     private val _playbackSession = MutableStateFlow<PlaybackSession?>(null)
@@ -76,7 +78,8 @@ class PlayerViewModel @JvmOverloads constructor(
             if (tokenAtStart != currentSessionToken) return@launch
 
             // 1. Check if active handoff stream is present from stream selection
-            val handoffStream = streamHandoffManager.getAndClearStream(id, type)
+            val handoffEntry = streamHandoffManager.getAndClearStream(id, type)
+            val handoffStream = handoffEntry?.stream
             if (handoffStream != null) {
                 when (val playability = handoffStream.classifyPlayability()) {
                     is StreamPlayability.Playable -> {
@@ -87,7 +90,9 @@ class PlayerViewModel @JvmOverloads constructor(
                             headers = playability.headers,
                             resumePosition = resumePos,
                             token = tokenAtStart,
-                            title = playability.streamTitle ?: playability.streamName
+                            title = playability.streamTitle ?: playability.streamName,
+                            season = handoffEntry.season,
+                            episode = handoffEntry.episode
                         )
                         _isLoading.value = false
                     }

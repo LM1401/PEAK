@@ -143,7 +143,15 @@ fun PEAKApp() {
                     navController.navigate("detail/${movie.movieId}/${movie.mediaType.name}")
                 },
                 onPlayClick = { movie ->
-                    navController.navigate("stream_selection/${movie.movieId}/${movie.mediaType.name}")
+                    val route = buildString {
+                        append("stream_selection/${movie.movieId}/${movie.mediaType.name}")
+                        if (movie.mediaType == MediaType.TV) {
+                            val s = movie.season ?: 1
+                            val e = movie.episode ?: 1
+                            append("?season=$s&episode=$e")
+                        }
+                    }
+                    navController.navigate(route)
                 }
             )
         }
@@ -248,7 +256,15 @@ fun PEAKApp() {
                 movieRepository = movieRepository,
                 continueWatchingRepository = continueWatchingRepository,
                 onPlayClick = { movie ->
-                    navController.navigate("stream_selection/${movie.movieId}/${movie.mediaType.name}")
+                    val route = buildString {
+                        append("stream_selection/${movie.movieId}/${movie.mediaType.name}")
+                        if (movie.mediaType == MediaType.TV) {
+                            val s = movie.season ?: 1
+                            val e = movie.episode ?: 1
+                            append("?season=$s&episode=$e")
+                        }
+                    }
+                    navController.navigate(route)
                 },
                 onMovieClick = { movie ->
                     // Replace current detail instead of stacking
@@ -261,15 +277,31 @@ fun PEAKApp() {
         }
 
         composable(
-            route = "stream_selection/{mediaId}/{mediaType}",
+            route = "stream_selection/{mediaId}/{mediaType}?season={season}&episode={episode}",
             arguments = listOf(
                 navArgument("mediaId") { type = NavType.StringType },
-                navArgument("mediaType") { type = NavType.StringType }
+                navArgument("mediaType") { type = NavType.StringType },
+                navArgument("season") { 
+                    type = NavType.StringType 
+                    nullable = true
+                    defaultValue = null
+                },
+                navArgument("episode") { 
+                    type = NavType.StringType 
+                    nullable = true
+                    defaultValue = null
+                }
             )
         ) { backStackEntry ->
             val mediaId = backStackEntry.arguments?.getString("mediaId") ?: ""
             val mediaTypeStr = backStackEntry.arguments?.getString("mediaType") ?: "MOVIE"
             val mediaType = try { MediaType.valueOf(mediaTypeStr) } catch (e: Exception) { MediaType.MOVIE }
+            
+            val seasonStr = backStackEntry.arguments?.getString("season")
+            val season = seasonStr?.toIntOrNull()
+            
+            val episodeStr = backStackEntry.arguments?.getString("episode")
+            val episode = episodeStr?.toIntOrNull()
 
             val addonRepository = remember { PeakDependencyProvider.getAddonRepository(context) }
             val streamHandoffManager = remember { PeakDependencyProvider.getStreamHandoffManager() }
@@ -283,9 +315,11 @@ fun PEAKApp() {
             com.example.peak.ui.screens.stream_selection.StreamSelectionScreen(
                 mediaId = mediaId,
                 mediaType = mediaType,
+                season = season,
+                episode = episode,
                 viewModel = streamViewModel,
                 onStreamSelected = { stream ->
-                    streamHandoffManager.setStream(mediaId, mediaType, stream)
+                    streamHandoffManager.setStream(mediaId, mediaType, season, episode, stream)
                     navController.navigate("player/$mediaId/${mediaType.name}")
                 },
                 onNavigateToAddons = { navController.navigate("addons") },

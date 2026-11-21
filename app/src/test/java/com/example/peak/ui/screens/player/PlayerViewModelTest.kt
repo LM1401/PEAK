@@ -145,7 +145,7 @@ class PlayerViewModelTest {
                 proxyHeaders = AddonStreamProxyHeaders(request = headers)
             )
         )
-        StreamHandoffManager.setStream("550", MediaType.MOVIE, handoffStream)
+        StreamHandoffManager.setStream("550", MediaType.MOVIE, stream = handoffStream)
 
         val fakeMovieRepo = FakeMovieRepository()
         val viewModel = PlayerViewModel(continueWatchingRepo, fakeMovieRepo, StreamHandoffManager)
@@ -169,7 +169,7 @@ class PlayerViewModelTest {
             infoHash = "b415c913643e5ff49fe37d304bbb5e6e11ad5100",
             url = null
         )
-        StreamHandoffManager.setStream("550", MediaType.MOVIE, handoffStream)
+        StreamHandoffManager.setStream("550", MediaType.MOVIE, stream = handoffStream)
 
         val fakeMovieRepo = FakeMovieRepository()
         val viewModel = PlayerViewModel(continueWatchingRepo, fakeMovieRepo, StreamHandoffManager)
@@ -182,6 +182,28 @@ class PlayerViewModelTest {
         assertFalse(viewModel.isLoading.value)
         assertNotNull(viewModel.errorMessage.value)
         assertTrue(viewModel.errorMessage.value!!.contains("infohash"))
+    }
+
+    @Test
+    fun loadMedia_withSeasonAndEpisode_retainsContextInSession() = runTest {
+        val handoffStream = AddonStream(
+            name = "1080p Torrentio",
+            url = "https://stream.provider.com/video.mp4"
+        )
+        StreamHandoffManager.setStream("550", MediaType.TV, season = 2, episode = 5, stream = handoffStream)
+
+        val fakeMovieRepo = FakeMovieRepository()
+        val viewModel = PlayerViewModel(continueWatchingRepo, fakeMovieRepo, StreamHandoffManager)
+
+        viewModel.loadMedia("550", MediaType.TV)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val session = viewModel.playbackSession.value
+        assertNotNull(session)
+        assertEquals("550", session!!.mediaId)
+        assertEquals(MediaType.TV, session.mediaType)
+        assertEquals(2, session.season)
+        assertEquals(5, session.episode)
     }
 
     @Test

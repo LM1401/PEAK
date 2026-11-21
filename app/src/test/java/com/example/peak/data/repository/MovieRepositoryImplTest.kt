@@ -191,15 +191,22 @@ class MovieRepositoryImplTest {
     }
 
     @Test
-    fun getImdbId_validImdbId_returnsSuccessWithImdbId() = runTest {
+    fun getImdbId_validImdbId_returnsSuccessWithImdbId_andRequestsFullDetails() = runTest {
+        var requestedFullDetails = false
         val fakeApi = FakeTmdbApi(
-            movieDetailResult = { createFakeTmdbMovie(id = 550, externalImdbId = "tt0137523") }
+            movieDetailResult = { appendQuery -> 
+                if (appendQuery.contains("external_ids")) {
+                    requestedFullDetails = true
+                }
+                createFakeTmdbMovie(id = 550, externalImdbId = "tt0137523") 
+            }
         )
         val repository = MovieRepositoryImpl(fakeApi, fakeAltLogoProvider, context, fakeImageLoader)
 
         val result = repository.getImdbId("550", MediaType.MOVIE)
         assertTrue(result.isSuccess)
         assertEquals("tt0137523", result.getOrThrow())
+        assertTrue("getImdbId should request full details via external_ids", requestedFullDetails)
     }
 
     @Test

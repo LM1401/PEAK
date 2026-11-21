@@ -44,15 +44,43 @@ class AddonStreamApiClient(
 
             val cleanType = type.trim()
             val cleanId = id.trim()
+            val streamPathFragment = "stream/$cleanType/$cleanId.json"
 
-            val streamPath = "stream/$cleanType/$cleanId.json"
+            return try {
+                val uri = java.net.URI(trimmed)
+                var path = uri.path ?: ""
+                
+                if (path.endsWith("/manifest.json", ignoreCase = true)) {
+                    path = path.substring(0, path.length - "/manifest.json".length) + "/" + streamPathFragment
+                } else if (path.endsWith("/")) {
+                    path += streamPathFragment
+                } else {
+                    path += "/" + streamPathFragment
+                }
 
-            return if (trimmed.endsWith("/manifest.json", ignoreCase = true)) {
-                trimmed.substring(0, trimmed.length - "/manifest.json".length) + "/" + streamPath
-            } else if (trimmed.endsWith("/")) {
-                "$trimmed$streamPath"
-            } else {
-                "$trimmed/$streamPath"
+                // Make sure path always starts with /
+                if (!path.startsWith("/")) {
+                    path = "/$path"
+                }
+
+                java.net.URI(
+                    uri.scheme,
+                    uri.userInfo,
+                    uri.host,
+                    uri.port,
+                    path,
+                    uri.query,
+                    uri.fragment
+                ).toString()
+            } catch (e: Exception) {
+                // Fallback to basic string manipulation if URI parsing fails
+                if (trimmed.endsWith("/manifest.json", ignoreCase = true)) {
+                    trimmed.substring(0, trimmed.length - "/manifest.json".length) + "/" + streamPathFragment
+                } else if (trimmed.endsWith("/")) {
+                    "$trimmed$streamPathFragment"
+                } else {
+                    "$trimmed/$streamPathFragment"
+                }
             }
         }
     }
