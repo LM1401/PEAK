@@ -14,6 +14,7 @@ if (localPropertiesFile.exists()) {
     }
 }
 val traktClientId = localProperties.getProperty("TRAKT_CLIENT_ID", "")
+val tmdbApiKey = localProperties.getProperty("TMDB_API_KEY", "")
 
 android {
     namespace = "com.example.peak"
@@ -25,12 +26,12 @@ android {
 
     defaultConfig {
         applicationId = "com.example.peak"
-        minSdk = 31
+        minSdk = 26
         targetSdk = 36
         versionCode = 1
         versionName = "1.0"
 
-        buildConfigField("String", "TMDB_API_KEY", "\"28698e1796764c8280ae3896267caecd\"")
+        buildConfigField("String", "TMDB_API_KEY", "\"$tmdbApiKey\"")
         buildConfigField("String", "TRAKT_CLIENT_ID", "\"$traktClientId\"")
     }
 
@@ -72,16 +73,24 @@ dependencies {
     implementation("androidx.navigation:navigation-compose:2.8.5")
 
     // Media3
-    val media3Version = "1.5.0"
-    implementation("androidx.media3:media3-exoplayer:$media3Version")
-    implementation("androidx.media3:media3-exoplayer-hls:$media3Version")
-    implementation("androidx.media3:media3-ui:$media3Version")
-    implementation("androidx.media3:media3-common:$media3Version")
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.exoplayer.hls)
+    implementation(libs.media3.exoplayer.dash)
+    implementation(libs.media3.datasource.okhttp)
+    implementation(libs.media3.session)
+    implementation(libs.media3.ui)
+    implementation(libs.media3.common)
     
     // Retrofit & Gson
-    implementation("com.squareup.retrofit2:retrofit:2.9.0")
-    implementation("com.squareup.retrofit2:converter-gson:2.9.0")
-    implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
+    implementation(libs.retrofit.core)
+    implementation(libs.retrofit.converter.gson)
+    implementation(libs.okhttp.logging.interceptor)
+    
+    // DataStore & Utilities
+    implementation(libs.datastore.preferences)
+    implementation(libs.re2j)
+    implementation(libs.zxing.core)
+    implementation(libs.nanohttpd)
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.0")

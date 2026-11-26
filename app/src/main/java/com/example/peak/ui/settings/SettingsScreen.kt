@@ -19,6 +19,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.tv.material3.*
 
 @OptIn(ExperimentalTvMaterial3Api::class)
@@ -64,6 +67,17 @@ fun SettingsScreen(
                     )
                 }
             }
+        }
+
+        if (uiState.showPhoneSetupDialog) {
+            PhoneSetupDialog(
+                bitmap = uiState.phoneSetupQrBitmap,
+                url = uiState.phoneSetupUrl,
+                pendingChanges = uiState.pendingConfigChanges,
+                onConfirm = { viewModel.confirmConfigChanges() },
+                onReject = { viewModel.rejectConfigChanges() },
+                onDismiss = { viewModel.stopPhoneSetup() }
+            )
         }
     }
 }
@@ -161,5 +175,98 @@ fun SettingsToggle(checked: Boolean) {
                 .size(16.dp)
                 .background(MaterialTheme.colorScheme.onPrimary, CircleShape)
         )
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun PhoneSetupDialog(
+    bitmap: android.graphics.Bitmap?,
+    url: String?,
+    pendingChanges: String?,
+    onConfirm: () -> Unit,
+    onReject: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.85f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            modifier = Modifier
+                .width(440.dp)
+                .wrapContentHeight(),
+            shape = RoundedCornerShape(16.dp),
+            colors = SurfaceDefaults.colors(containerColor = Color(0xFF0A1322))
+        ) {
+            Column(
+                modifier = Modifier.padding(28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = "Remote Phone Setup",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                if (pendingChanges != null) {
+                    Text(
+                        text = "Pending Config Update Received!",
+                        color = Color(0xFF00D2FF),
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = pendingChanges,
+                        color = Color.White,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Row {
+                        Button(onClick = onReject) { Text("Reject") }
+                        Spacer(modifier = Modifier.width(16.dp))
+                        Button(onClick = onConfirm) { Text("Apply") }
+                    }
+                } else {
+                    if (bitmap != null) {
+                        androidx.compose.foundation.Image(
+                            bitmap = bitmap.asImageBitmap(),
+                            contentDescription = "QR Code",
+                            modifier = Modifier
+                                .size(240.dp)
+                                .background(Color.White, RoundedCornerShape(8.dp))
+                                .padding(8.dp)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    Text(
+                        text = url ?: "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.6f)
+                    )
+
+                    Spacer(modifier = Modifier.height(24.dp))
+
+                    Button(
+                        onClick = onDismiss,
+                        colors = ButtonDefaults.colors(
+                            containerColor = Color.White.copy(alpha = 0.12f),
+                            focusedContainerColor = Color.White,
+                            contentColor = Color.White,
+                            focusedContentColor = Color.Black
+                        )
+                    ) {
+                        Text("Close", fontSize = 13.sp)
+                    }
+                }
+            }
+        }
     }
 }

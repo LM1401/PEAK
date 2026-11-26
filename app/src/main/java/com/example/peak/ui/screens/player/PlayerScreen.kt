@@ -59,7 +59,9 @@ fun PlayerScreen(
 
     // STABLE EXOPLAYER INSTANCE
     val exoPlayer = remember {
-        val mediaSourceFactory = CachedMediaSourceFactory.getInstance(context)
+        val mediaSourceFactory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(
+            com.example.peak.player.network.PlayerPlaybackNetworking.createDataSourceFactory()
+        )
         ExoPlayer.Builder(context)
             .setMediaSourceFactory(mediaSourceFactory)
             .build()
@@ -72,11 +74,9 @@ fun PlayerScreen(
         // One-shot synchronization for playback session
         val session = viewModel.playbackSession.filterNotNull().first()
         
-        val mediaSource = CachedMediaSourceFactory.createMediaSource(
-            context = context,
-            streamUrl = session.videoUrl,
-            headers = session.headers
-        )
+        val dataSourceFactory = com.example.peak.player.network.PlayerPlaybackNetworking.createDataSourceFactory()
+        val mediaSource = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(dataSourceFactory)
+            .createMediaSource(androidx.media3.common.MediaItem.fromUri(session.videoUrl))
         exoPlayer.setMediaSource(mediaSource)
         
         if (session.resumePosition > 0) {

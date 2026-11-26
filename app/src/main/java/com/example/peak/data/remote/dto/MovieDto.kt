@@ -17,6 +17,11 @@ data class TmdbResponse(
     @SerializedName("total_pages") val totalPages: Int? = null
 )
 
+data class TmdbFindResponse(
+    @SerializedName("movie_results") val movieResults: List<TmdbMovie>? = null,
+    @SerializedName("tv_results") val tvResults: List<TmdbMovie>? = null
+)
+
 data class TmdbMovie(
     val id: Int,
     val title: String?,
@@ -153,7 +158,7 @@ fun TmdbMovie.toMovie(defaultMediaType: MediaType = MediaType.MOVIE): Movie? {
         imageUrl = posterPath?.takeIf { it.isNotBlank() }?.let { "https://image.tmdb.org/t/p/w500$it" } ?: "",
         backdropUrl = backdropPath?.takeIf { it.isNotBlank() }?.let { "https://image.tmdb.org/t/p/w1280$it" } ?: "",
         description = overview ?: "Experience the latest trending story. Now streaming on PEAK.",
-        rating = voteAverage?.let { String.format("%.1f", it) } ?: "",
+        rating = voteAverage?.let { String.format(java.util.Locale.US, "%.1f", it) } ?: "",
         year = releaseYear,
         videoUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4",
         isEnriched = false

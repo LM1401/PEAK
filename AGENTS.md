@@ -1,0 +1,6 @@
+### STRICT GROUND RULES
+1. **Visual Freeze (Immutable UI):** NEVER change PEAK's theme, colours, typography, logos, spacing, focus styles, or existing screen layouts. Never import NuvioTV visual styles.
+2. **Consult Before Any UI Edit:** NEVER edit any Composable screen, theme file, drawable, or UI component—and never add new UI screens/buttons—without first explaining why, listing the exact change, and waiting for explicit user approval.
+3. **Minimal Scoped Edits Only:** ONLY modify files strictly required for the requested task. Do NOT refactor, reformat, or "clean up" unrelated code silently.
+4. **Performance & Quality Improvements Welcome (Flag First):** Changes that genuinely improve performance, stability, or playback/code quality are welcome—but if they touch UI or fall outside the current task's scope, propose them first with a brief explanation of the benefit and wait for approval before editing.
+5. **Lean Stack:** Keep PEAK's existing manual DI (`PeakDependencyProvider`), Gson, OkHttp, Retrofit, and Jetpack Compose for TV. Do NOT add Hilt/Dagger, Moshi, Supabase, Firebase, libmpv, Usenet, or forked Media3 AARs.

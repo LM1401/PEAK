@@ -134,6 +134,60 @@ class AddonViewModel(
         }
     }
 
+    fun showQrDialog(show: Boolean) {
+        _uiState.update { it.copy(showQrDialog = show, errorMessage = null) }
+        if (show) {
+            startQrImportFlow()
+        } else {
+            qrImportJob?.cancel()
+            _uiState.update { it.copy(qrCodeBitmap = null, qrCodeUrl = null, qrImportProgress = null) }
+        }
+    }
+
+    private var qrImportJob: kotlinx.coroutines.Job? = null
+
+    private fun startQrImportFlow() {
+        qrImportJob?.cancel()
+        qrImportJob = viewModelScope.launch {
+            _uiState.update { it.copy(qrImportProgress = "Generating code...", isLoading = true) }
+            val pairingResult = com.example.peak.data.addon.StremioQrImportService.createPairingCode()
+            if (pairingResult == null) {
+                _uiState.update { it.copy(isLoading = false, qrImportProgress = null, errorMessage = "Failed to generate pairing code") }
+                return@launch
+            }
+            
+            val bitmap = com.example.peak.qr.QrCodeGenerator.generateRoundedQrCode(pairingResult.qrUrl)
+            _uiState.update { it.copy(
+                qrCodeBitmap = bitmap, 
+                qrCodeUrl = pairingResult.qrUrl, 
+                qrImportProgress = "Waiting for you to scan the QR code and authorize..." 
+            ) }
+
+            val authKey = com.example.peak.data.addon.StremioQrImportService.pollForAuthKey(pairingResult.code)
+            if (authKey == null) {
+                _uiState.update { it.copy(isLoading = false, qrImportProgress = null, errorMessage = "Pairing timed out or failed") }
+                return@launch
+            }
+
+            _uiState.update { it.copy(qrImportProgress = "Starting import...") }
+            val success = com.example.peak.data.addon.StremioQrImportService.importStremioData(addonRepository, authKey) { progressMsg ->
+                _uiState.update { it.copy(qrImportProgress = progressMsg) }
+            }
+
+            _uiState.update { 
+                it.copy(
+                    isLoading = false, 
+                    showQrDialog = false,
+                    qrCodeBitmap = null,
+                    qrCodeUrl = null,
+                    qrImportProgress = null,
+                    successMessage = if (success) "Stremio import complete" else null,
+                    errorMessage = if (!success) "Stremio import failed" else null
+                )
+            }
+        }
+    }
+
     fun clearMessages() {
         _uiState.update { it.copy(errorMessage = null, successMessage = null) }
     }

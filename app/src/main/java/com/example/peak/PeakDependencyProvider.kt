@@ -98,4 +98,18 @@ object PeakDependencyProvider {
     fun getStreamHandoffManager(): com.example.peak.player.StreamHandoffManager {
         return com.example.peak.player.StreamHandoffManager
     }
+
+    private var streamSearchSessionCache: com.example.peak.data.stream.StreamSearchSessionCache? = null
+    fun getStreamSearchSessionCache(): com.example.peak.data.stream.StreamSearchSessionCache {
+        return streamSearchSessionCache ?: synchronized(this) {
+            streamSearchSessionCache ?: com.example.peak.data.stream.StreamSearchSessionCache().also { streamSearchSessionCache = it }
+        }
+    }
+
+    private var directDebridResolver: com.example.peak.data.debrid.DirectDebridResolver? = null
+    fun getDirectDebridResolver(): com.example.peak.data.debrid.DirectDebridResolver {
+        return directDebridResolver ?: synchronized(this) {
+            directDebridResolver ?: com.example.peak.data.debrid.DirectDebridResolver().also { directDebridResolver = it }
+        }
+    }
 }

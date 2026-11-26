@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit
  */
 object RetrofitInstance {
     private val logging = HttpLoggingInterceptor().apply {
-        level = if (BuildConfig.DEBUG) HttpLoggingInterceptor.Level.BODY else HttpLoggingInterceptor.Level.BASIC
+        level = if (BuildConfig.DEBUG) HttpLoggingInterceptor.Level.BODY else HttpLoggingInterceptor.Level.NONE
     }
 
     private val client = OkHttpClient.Builder()

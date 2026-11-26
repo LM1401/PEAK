@@ -40,6 +40,12 @@ class SettingsViewModel(
                 type = SettingsItemType.ACTION
             ),
             SettingsItem(
+                id = "phone_setup",
+                title = "Remote Phone Setup",
+                subtitle = "Configure addons and settings from your mobile browser",
+                type = SettingsItemType.ACTION
+            ),
+            SettingsItem(
                 id = "clear_cache",
                 title = "Clear cache",
                 subtitle = "Free up space by removing cached images and data",
@@ -84,6 +90,8 @@ class SettingsViewModel(
         }
     }
 
+    private var configServer: com.example.peak.server.PeakPhoneConfigServer? = null
+
     fun onActionItem(id: String, context: Context? = null) {
         when (id) {
             "clear_cache" -> {
@@ -93,7 +101,79 @@ class SettingsViewModel(
                     }
                 }
             }
+            "phone_setup" -> {
+                startPhoneSetup(context)
+            }
         }
+    }
+
+    private fun startPhoneSetup(context: Context?) {
+        val token = java.util.UUID.randomUUID().toString().substring(0, 8)
+        configServer?.stop()
+        configServer = com.example.peak.server.PeakPhoneConfigServer.startServer(token) { body ->
+            _uiState.update { it.copy(pendingConfigChanges = body) }
+        }
+
+        if (configServer != null) {
+            val ip = getLocalIpAddress()
+            val url = "http://$ip:${configServer?.listeningPort}?token=$token"
+            val bitmap = com.example.peak.qr.QrCodeGenerator.generateRoundedQrCode(url)
+            _uiState.update { 
+                it.copy(
+                    showPhoneSetupDialog = true, 
+                    phoneSetupQrBitmap = bitmap,
+                    phoneSetupUrl = url,
+                    phoneSetupToken = token
+                ) 
+            }
+        }
+    }
+
+    fun stopPhoneSetup() {
+        configServer?.stop()
+        configServer = null
+        _uiState.update { 
+            it.copy(
+                showPhoneSetupDialog = false, 
+                phoneSetupQrBitmap = null,
+                phoneSetupUrl = null,
+                phoneSetupToken = null,
+                pendingConfigChanges = null
+            ) 
+        }
+    }
+
+    fun confirmConfigChanges() {
+        // TODO: Apply pendingConfigChanges to storage
+        _uiState.update { it.copy(pendingConfigChanges = null) }
+    }
+
+    fun rejectConfigChanges() {
+        _uiState.update { it.copy(pendingConfigChanges = null) }
+    }
+
+    private fun getLocalIpAddress(): String {
+        try {
+            val en = java.net.NetworkInterface.getNetworkInterfaces()
+            while (en.hasMoreElements()) {
+                val intf = en.nextElement()
+                val enumIpAddr = intf.inetAddresses
+                while (enumIpAddr.hasMoreElements()) {
+                    val inetAddress = enumIpAddr.nextElement()
+                    if (!inetAddress.isLoopbackAddress && inetAddress is java.net.Inet4Address) {
+                        return inetAddress.hostAddress ?: "127.0.0.1"
+                    }
+                }
+            }
+        } catch (ex: Exception) {
+            ex.printStackTrace()
+        }
+        return "127.0.0.1"
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        configServer?.stop()
     }
 }
 

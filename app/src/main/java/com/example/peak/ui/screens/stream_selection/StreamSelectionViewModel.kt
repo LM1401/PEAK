@@ -130,32 +130,65 @@ class StreamSelectionViewModel(
                 onSuccess = { resolvedImdbId ->
                     _uiState.update { it.copy(imdbId = resolvedImdbId) }
 
-                    val streamsResult = addonRepository.getStreams(
-                        mediaType = mediaType,
-                        imdbId = resolvedImdbId,
-                        season = season,
-                        episode = episode
+                    val sessionCache = com.example.peak.PeakDependencyProvider.getStreamSearchSessionCache()
+                    val profileId = "default" // Placeholder for profile support
+                    val configHash = com.example.peak.data.stream.StreamSearchKey.createHash(
+                        addonConfigs = addonRepository.addons.value.joinToString { it.transportUrl },
+                        debridConfig = "none" // Placeholder for debrid config
                     )
-                    if (thisToken != requestToken) return@launch
+                    
+                    val key = com.example.peak.data.stream.StreamSearchKey(
+                        profileId = profileId,
+                        type = if (mediaType == MediaType.MOVIE) "movie" else "series",
+                        videoId = resolvedImdbId,
+                        season = season,
+                        episode = episode,
+                        configHash = configHash
+                    )
 
-                    streamsResult.fold(
-                        onSuccess = { providerResults ->
-                            _uiState.update {
-                                it.copy(
-                                    isLoading = false,
-                                    providerResults = providerResults
+                    val streamFlow = sessionCache.getOrCreateSession(key) { channel ->
+                        viewModelScope.launch {
+                            val streamsResult = addonRepository.getStreams(
+                                mediaType = mediaType,
+                                imdbId = resolvedImdbId,
+                                season = season,
+                                episode = episode
+                            )
+                            streamsResult.onSuccess { providerResults ->
+                                val allStreams = providerResults.flatMap { it.streams }
+                                val rankedStreams = com.example.peak.data.stream.StreamRanking.sortStreams(
+                                    allStreams,
+                                    com.example.peak.data.stream.StreamRankingPreset.BALANCED
                                 )
+                                channel.send(rankedStreams)
+                            }.onFailure {
+                                channel.send(emptyList())
                             }
-                        },
-                        onFailure = { error ->
+                        }
+                    }
+
+                    viewModelScope.launch {
+                        streamFlow.collect { streams ->
+                            if (thisToken != requestToken) return@collect
+                            // Update UI state with progressive stream results
+                            // Currently, our UI state expects providerResults. We'll wrap all streams in a single mock provider for now, 
+                            // or ideally update the UI state to handle flat ranked streams.
+                            // Since we must not change the UI screens without approval, let's format it back to providerResults
+                            val rankedProviderResult = listOf(
+                                com.example.peak.domain.model.AddonStreamProviderResult(
+                                    addonId = "ranked",
+                                    addonName = "Ranked Results",
+                                    streams = streams
+                                )
+                            )
                             _uiState.update {
                                 it.copy(
                                     isLoading = false,
-                                    errorMessage = error.message ?: "Failed to retrieve streams"
+                                    providerResults = rankedProviderResult
                                 )
                             }
                         }
-                    )
+                    }
                 },
                 onFailure = { error ->
                     _uiState.update {

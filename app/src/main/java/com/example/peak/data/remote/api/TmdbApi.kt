@@ -77,4 +77,10 @@ interface TmdbApi {
         @QueryMap filters: Map<String, String>,
         @Query("page") page: Int
     ): TmdbResponse
+
+    @GET("find/{external_id}")
+    suspend fun findByExternalId(
+        @Path("external_id") externalId: String,
+        @Query("external_source") externalSource: String = "imdb_id"
+    ): com.example.peak.data.remote.dto.TmdbFindResponse
 }

@@ -23,6 +23,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -76,6 +77,24 @@ fun AddonManagementScreen(
                 Button(
                     onClick = { viewModel.showAddDialog(true) },
                     colors = ButtonDefaults.colors(
+                        containerColor = Color.Transparent,
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = Color.White,
+                        focusedContentColor = Color.White
+                    ),
+                    shape = ButtonDefaults.shape(RoundedCornerShape(20.dp)),
+                    modifier = Modifier.height(40.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Add URL", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    }
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Button(
+                    onClick = { viewModel.showQrDialog(true) },
+                    colors = ButtonDefaults.colors(
                         containerColor = Color(0xFF00D2FF),
                         focusedContainerColor = Color.White,
                         contentColor = Color(0xFF040B16),
@@ -87,7 +106,7 @@ fun AddonManagementScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Add Add-on", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Text("Stremio Sync", fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     }
                 }
             }
@@ -194,6 +213,15 @@ fun AddonManagementScreen(
                 errorMessage = uiState.errorMessage,
                 onConfirm = { url -> viewModel.installAddon(url) },
                 onDismiss = { viewModel.showAddDialog(false) }
+            )
+        }
+        
+        if (uiState.showQrDialog) {
+            StremioQrDialog(
+                bitmap = uiState.qrCodeBitmap,
+                url = uiState.qrCodeUrl,
+                progressMsg = uiState.qrImportProgress,
+                onDismiss = { viewModel.showQrDialog(false) }
             )
         }
 
@@ -542,6 +570,81 @@ private fun ConfirmDeleteAddonDialog(
                     ) {
                         Text("Remove", fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun StremioQrDialog(
+    bitmap: android.graphics.Bitmap?,
+    url: String?,
+    progressMsg: String?,
+    onDismiss: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.85f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            modifier = Modifier
+                .width(440.dp)
+                .wrapContentHeight(),
+            shape = RoundedCornerShape(16.dp),
+            colors = SurfaceDefaults.colors(containerColor = Color(0xFF0A1322))
+        ) {
+            Column(
+                modifier = Modifier.padding(28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = "Sync Stremio Account",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                if (bitmap != null) {
+                    androidx.compose.foundation.Image(
+                        bitmap = bitmap.asImageBitmap(),
+                        contentDescription = "QR Code",
+                        modifier = Modifier
+                            .size(240.dp)
+                            .background(Color.White, RoundedCornerShape(8.dp))
+                            .padding(8.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                if (progressMsg != null) {
+                    Text(
+                        text = progressMsg,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White.copy(alpha = 0.8f)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(24.dp))
+
+                Button(
+                    onClick = onDismiss,
+                    colors = ButtonDefaults.colors(
+                        containerColor = Color.White.copy(alpha = 0.12f),
+                        focusedContainerColor = Color.White,
+                        contentColor = Color.White,
+                        focusedContentColor = Color.Black
+                    ),
+                    shape = ButtonDefaults.shape(RoundedCornerShape(8.dp)),
+                    modifier = Modifier.height(40.dp)
+                ) {
+                    Text("Close", fontSize = 13.sp)
                 }
             }
         }

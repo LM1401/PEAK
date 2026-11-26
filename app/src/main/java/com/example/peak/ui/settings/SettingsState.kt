@@ -1,5 +1,10 @@
 package com.example.peak.ui.settings
 
 data class SettingsState(
-    val items: List<SettingsItem> = emptyList()
+    val items: List<SettingsItem> = emptyList(),
+    val showPhoneSetupDialog: Boolean = false,
+    val phoneSetupQrBitmap: android.graphics.Bitmap? = null,
+    val phoneSetupUrl: String? = null,
+    val phoneSetupToken: String? = null,
+    val pendingConfigChanges: String? = null
 )
