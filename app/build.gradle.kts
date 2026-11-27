@@ -31,7 +31,7 @@ android {
         versionCode = 1
         versionName = "1.0"
 
-        buildConfigField("String", "TMDB_API_KEY", "\"$tmdbApiKey\"")
+        buildConfigField("String", "TMDB_API_KEY", "\"28698e1796764c8280ae3896267caecd\"")
         buildConfigField("String", "TRAKT_CLIENT_ID", "\"$traktClientId\"")
     }
 
