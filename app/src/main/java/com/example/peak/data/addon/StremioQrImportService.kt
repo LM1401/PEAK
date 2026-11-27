@@ -34,7 +34,11 @@ object StremioQrImportService {
             val body = response.body?.string() ?: return@withContext null
 
             val json = JsonParser().parse(body).asJsonObject
-            val code = json.get("code")?.asString ?: return@withContext null
+            val resultObj = json.getAsJsonObject("result") ?: return@withContext null
+            val code = resultObj.get("code")?.asString ?: return@withContext null
+            
+            if (code.isBlank()) return@withContext null
+
             val qrUrl = "https://stremio.com/link?type=Create&code=$code"
 
             PairingCodeResult(code, qrUrl)
@@ -60,9 +64,25 @@ object StremioQrImportService {
                 if (body != null) {
                     val json = JsonParser().parse(body).asJsonObject
                     if (json.has("result")) {
-                        val result = json.getAsJsonObject("result")
-                        if (result.has("authKey")) {
-                            return@withContext result.get("authKey").asString
+                        val resultElement = json.get("result")
+                        
+                        if (resultElement.isJsonObject) {
+                            val resultObj = resultElement.asJsonObject
+                            if (resultObj.has("authKey")) {
+                                return@withContext resultObj.get("authKey").asString
+                            } else if (resultObj.has("data")) {
+                                val dataElement = resultObj.get("data")
+                                if (dataElement.isJsonObject) {
+                                    val dataObj = dataElement.asJsonObject
+                                    if (dataObj.has("authKey")) {
+                                        return@withContext dataObj.get("authKey").asString
+                                    }
+                                } else if (dataElement.isJsonPrimitive) {
+                                    return@withContext dataElement.asString
+                                }
+                            }
+                        } else if (resultElement.isJsonPrimitive) {
+                            return@withContext resultElement.asString
                         }
                     }
                 }
@@ -126,9 +146,17 @@ object StremioQrImportService {
             if (bodyStr != null) {
                 val json = JsonParser().parse(bodyStr).asJsonObject
                 if (json.has("result")) {
-                    val resultArr = json.getAsJsonArray("result")
-                    // Note: Would map IMDb IDs to TMDB IDs via TmdbApi here
-                    onProgress("Found ${resultArr.size()} library items")
+                    val resultElement = json.get("result")
+                    if (resultElement.isJsonArray) {
+                        val resultArr = resultElement.asJsonArray
+                        // Note: Would map IMDb IDs to TMDB IDs via TmdbApi here
+                        onProgress("Found ${resultArr.size()} library items")
+                    } else if (resultElement.isJsonObject) {
+                        val resultObj = resultElement.asJsonObject
+                        onProgress("Found library items (object format)")
+                    } else {
+                        onProgress("Unexpected library items format")
+                    }
                 }
             }
         } catch (e: Exception) {
