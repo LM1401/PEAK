@@ -20,6 +20,7 @@ open class SettingsStorage(
         private const val PREFS_NAME = "peak_settings_prefs"
         private const val KEY_AUTO_PLAY = "pref_auto_play"
         private const val KEY_DEBUG_MODE = "pref_debug_mode"
+        private const val KEY_REAL_DEBRID_API_KEY = "pref_real_debrid_api_key"
 
         public const val DEFAULT_AUTO_PLAY = true
         public const val DEFAULT_DEBUG_MODE = false
@@ -56,6 +57,27 @@ open class SettingsStorage(
             prefs?.edit()?.putBoolean(KEY_DEBUG_MODE, enabled)?.apply()
         } catch (e: Exception) {
             Log.e("SETTINGS_STORAGE", "Failed to write debug_mode preference", e)
+        }
+    }
+
+    open fun getRealDebridApiKey(): String? {
+        return try {
+            prefs?.getString(KEY_REAL_DEBRID_API_KEY, null)
+        } catch (e: Exception) {
+            Log.e("SETTINGS_STORAGE", "Failed to read real_debrid_api_key preference", e)
+            null
+        }
+    }
+
+    open fun setRealDebridApiKey(apiKey: String?) {
+        try {
+            if (apiKey.isNullOrBlank()) {
+                prefs?.edit()?.remove(KEY_REAL_DEBRID_API_KEY)?.apply()
+            } else {
+                prefs?.edit()?.putString(KEY_REAL_DEBRID_API_KEY, apiKey)?.apply()
+            }
+        } catch (e: Exception) {
+            Log.e("SETTINGS_STORAGE", "Failed to write real_debrid_api_key preference", e)
         }
     }
 }

@@ -19,7 +19,8 @@ import kotlinx.coroutines.launch
 class PlayerViewModel @JvmOverloads constructor(
     private val repository: ContinueWatchingRepository,
     private val movieRepository: MovieRepository,
-    private val streamHandoffManager: StreamHandoffManager = StreamHandoffManager
+    private val streamHandoffManager: StreamHandoffManager = StreamHandoffManager,
+    private val directDebridResolver: com.example.peak.data.debrid.DirectDebridResolver
 ) : ViewModel() {
 
     // Authoritative Playback Session State
@@ -83,10 +84,27 @@ class PlayerViewModel @JvmOverloads constructor(
             if (handoffStream != null) {
                 when (val playability = handoffStream.classifyPlayability()) {
                     is StreamPlayability.Playable -> {
+                        val finalUrl = if (playability.isResolvableDebrid) {
+                            try {
+                                directDebridResolver.resolveStream(
+                                    streamUrl = playability.url, 
+                                    season = handoffEntry.season, 
+                                    episode = handoffEntry.episode, 
+                                    fileIdx = handoffStream.fileIdx
+                                ) ?: playability.url
+                            } catch (e: Exception) {
+                                _errorMessage.value = e.message ?: "Failed to resolve stream"
+                                _isLoading.value = false
+                                return@launch
+                            }
+                        } else {
+                            playability.url
+                        }
+
                         _playbackSession.value = PlaybackSession(
                             mediaId = id,
                             mediaType = type,
-                            videoUrl = playability.url,
+                            videoUrl = finalUrl,
                             headers = playability.headers,
                             resumePosition = resumePos,
                             token = tokenAtStart,
@@ -216,12 +234,13 @@ class PlayerViewModel @JvmOverloads constructor(
 class PlayerViewModelFactory @JvmOverloads constructor(
     private val repository: ContinueWatchingRepository,
     private val movieRepository: MovieRepository,
-    private val streamHandoffManager: StreamHandoffManager = StreamHandoffManager
+    private val streamHandoffManager: StreamHandoffManager = StreamHandoffManager,
+    private val directDebridResolver: com.example.peak.data.debrid.DirectDebridResolver
 ) : ViewModelProvider.Factory {
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         if (modelClass.isAssignableFrom(PlayerViewModel::class.java)) {
             @Suppress("UNCHECKED_CAST")
-            return PlayerViewModel(repository, movieRepository, streamHandoffManager) as T
+            return PlayerViewModel(repository, movieRepository, streamHandoffManager, directDebridResolver) as T
         }
         throw IllegalArgumentException("Unknown ViewModel class")
     }

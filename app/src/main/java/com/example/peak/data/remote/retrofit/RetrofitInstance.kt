@@ -68,4 +68,13 @@ object RetrofitInstance {
             .build()
             .create(com.example.peak.data.remote.api.TraktApi::class.java)
     }
+
+    val rdApi: com.example.peak.data.remote.api.RdApi by lazy {
+        Retrofit.Builder()
+            .baseUrl("https://api.real-debrid.com/rest/1.0/")
+            .client(client)
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+            .create(com.example.peak.data.remote.api.RdApi::class.java)
+    }
 }

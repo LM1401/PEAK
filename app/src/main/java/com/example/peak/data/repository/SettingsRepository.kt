@@ -27,6 +27,9 @@ class SettingsRepository(
     private val _debugModeEnabled = MutableStateFlow(storage.getDebugModeEnabled())
     val debugModeEnabled: StateFlow<Boolean> = _debugModeEnabled.asStateFlow()
 
+    private val _realDebridApiKey = MutableStateFlow(storage.getRealDebridApiKey())
+    val realDebridApiKey: StateFlow<String?> = _realDebridApiKey.asStateFlow()
+
     suspend fun setAutoPlayEnabled(enabled: Boolean) = mutex.withLock {
         if (_autoPlayEnabled.value == enabled) return@withLock
         _autoPlayEnabled.value = enabled
@@ -40,6 +43,14 @@ class SettingsRepository(
         _debugModeEnabled.value = enabled
         withContext(Dispatchers.IO) {
             storage.setDebugModeEnabled(enabled)
+        }
+    }
+
+    suspend fun setRealDebridApiKey(apiKey: String?) = mutex.withLock {
+        if (_realDebridApiKey.value == apiKey) return@withLock
+        _realDebridApiKey.value = apiKey
+        withContext(Dispatchers.IO) {
+            storage.setRealDebridApiKey(apiKey)
         }
     }
 

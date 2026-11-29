@@ -107,9 +107,12 @@ object PeakDependencyProvider {
     }
 
     private var directDebridResolver: com.example.peak.data.debrid.DirectDebridResolver? = null
-    fun getDirectDebridResolver(): com.example.peak.data.debrid.DirectDebridResolver {
+    fun getDirectDebridResolver(context: Context): com.example.peak.data.debrid.DirectDebridResolver {
         return directDebridResolver ?: synchronized(this) {
-            directDebridResolver ?: com.example.peak.data.debrid.DirectDebridResolver().also { directDebridResolver = it }
+            directDebridResolver ?: com.example.peak.data.debrid.DirectDebridResolver(
+                rdApi = RetrofitInstance.rdApi,
+                settingsRepository = getSettingsRepository(context)
+            ).also { directDebridResolver = it }
         }
     }
 }

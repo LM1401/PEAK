@@ -10,7 +10,8 @@ sealed class StreamPlayability {
         val url: String,
         val headers: Map<String, String> = emptyMap(),
         val streamName: String? = null,
-        val streamTitle: String? = null
+        val streamTitle: String? = null,
+        val isResolvableDebrid: Boolean = false
     ) : StreamPlayability()
 
     data class Unsupported(
@@ -36,7 +37,8 @@ fun AddonStream.classifyPlayability(): StreamPlayability {
                 url = directUrl,
                 headers = proxyHeaders,
                 streamName = name,
-                streamTitle = title
+                streamTitle = title,
+                isResolvableDebrid = true // HTTP URLs might be real-debrid unrestrict candidates
             )
         } else {
             return StreamPlayability.Unsupported("Unsupported URL scheme '$directUrl'. Only HTTP and HTTPS are supported.")
@@ -44,7 +46,13 @@ fun AddonStream.classifyPlayability(): StreamPlayability {
     }
 
     if (!infoHash.isNullOrBlank()) {
-        return StreamPlayability.Unsupported("Raw BitTorrent infohash streams are not supported directly. A Debrid or proxy add-on is required.")
+        val magnet = "magnet:?xt=urn:btih:$infoHash"
+        return StreamPlayability.Playable(
+            url = magnet,
+            streamName = name,
+            streamTitle = title,
+            isResolvableDebrid = true
+        )
     }
 
     if (!externalUrl.isNullOrBlank()) {

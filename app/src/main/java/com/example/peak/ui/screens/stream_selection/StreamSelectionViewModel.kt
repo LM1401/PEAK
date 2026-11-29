@@ -20,7 +20,8 @@ import kotlinx.coroutines.launch
  */
 class StreamSelectionViewModel(
     private val movieRepository: MovieRepository,
-    private val addonRepository: AddonRepository
+    private val addonRepository: AddonRepository,
+    private val directDebridResolver: com.example.peak.data.debrid.DirectDebridResolver
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(StreamSelectionUiState())
@@ -222,12 +223,13 @@ class StreamSelectionViewModel(
 
 class StreamSelectionViewModelFactory(
     private val movieRepository: MovieRepository,
-    private val addonRepository: AddonRepository
+    private val addonRepository: AddonRepository,
+    private val directDebridResolver: com.example.peak.data.debrid.DirectDebridResolver
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         if (modelClass.isAssignableFrom(StreamSelectionViewModel::class.java)) {
-            return StreamSelectionViewModel(movieRepository, addonRepository) as T
+            return StreamSelectionViewModel(movieRepository, addonRepository, directDebridResolver) as T
         }
         throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
     }

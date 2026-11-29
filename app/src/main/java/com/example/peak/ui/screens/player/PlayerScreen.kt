@@ -50,7 +50,11 @@ fun PlayerScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
 
     val viewModel: PlayerViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
-        factory = PlayerViewModelFactory(continueWatchingRepository, movieRepository)
+        factory = PlayerViewModelFactory(
+            repository = continueWatchingRepository,
+            movieRepository = movieRepository,
+            directDebridResolver = com.example.peak.PeakDependencyProvider.getDirectDebridResolver(context)
+        )
     )
 
     val isLoading by viewModel.isLoading.collectAsState()
@@ -74,7 +78,7 @@ fun PlayerScreen(
         // One-shot synchronization for playback session
         val session = viewModel.playbackSession.filterNotNull().first()
         
-        val dataSourceFactory = com.example.peak.player.network.PlayerPlaybackNetworking.createDataSourceFactory()
+        val dataSourceFactory = com.example.peak.player.network.PlayerPlaybackNetworking.createDataSourceFactory(session.headers)
         val mediaSource = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(dataSourceFactory)
             .createMediaSource(androidx.media3.common.MediaItem.fromUri(session.videoUrl))
         exoPlayer.setMediaSource(mediaSource)

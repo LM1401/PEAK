@@ -304,11 +304,13 @@ fun PEAKApp() {
             val episode = episodeStr?.toIntOrNull()
 
             val addonRepository = remember { PeakDependencyProvider.getAddonRepository(context) }
+            val directDebridResolver = remember { PeakDependencyProvider.getDirectDebridResolver(context) }
             val streamHandoffManager = remember { PeakDependencyProvider.getStreamHandoffManager() }
             val streamViewModel: com.example.peak.ui.screens.stream_selection.StreamSelectionViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
                 factory = com.example.peak.ui.screens.stream_selection.StreamSelectionViewModelFactory(
                     movieRepository,
-                    addonRepository
+                    addonRepository,
+                    directDebridResolver
                 )
             )
 

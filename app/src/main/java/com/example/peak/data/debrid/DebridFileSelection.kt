@@ -14,20 +14,24 @@ object DebridFileSelection {
 
         if (videoFiles.isEmpty()) return null
 
+        if (fileIdx != null && fileIdx >= 0) {
+            val idxFile = files.find { it.id == fileIdx.toString() } ?: files.getOrNull(fileIdx)
+            if (idxFile != null && videoFiles.contains(idxFile)) return idxFile
+        }
+
         if (season != null && episode != null) {
             // Attempt episode regex matching
             val regexS01E02 = Pattern.compile("S%02dE%02d".format(season, episode), Pattern.CASE_INSENSITIVE)
             val regex1x02 = Pattern.compile("%dx%02d".format(season, episode), Pattern.CASE_INSENSITIVE)
-
-            val match = videoFiles.firstOrNull {
+            
+            val match = videoFiles.firstOrNull { 
                 regexS01E02.matcher(it.filename).find() || regex1x02.matcher(it.filename).find()
             }
             if (match != null) return match
-        }
-
-        if (fileIdx != null && fileIdx < files.size) {
-            val idxFile = files[fileIdx]
-            if (videoFiles.contains(idxFile)) return idxFile
+            
+            // If it's a TV show and we can't confidently match the episode, we shouldn't just pick the biggest file 
+            // as it might be a random other episode in a season pack.
+            return null
         }
 
         return videoFiles.maxByOrNull { it.bytes }
