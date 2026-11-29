@@ -83,17 +83,17 @@ class DirectDebridResolver(
                         performResolve(streamUrl, season, episode, fileIdx)
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
-                    } finally {
-                        inFlightMapMutex.withLock {
-                            if (inFlightResolves[key] === this) {
-                                inFlightResolves.remove(key)
-                            }
-                        }
                     }
-
+                    
                     if (resolved != null) {
                         synchronized(resolvedCache) {
                             resolvedCache[key] = CachedLink(resolved, System.currentTimeMillis())
+                        }
+                    }
+
+                    inFlightMapMutex.withLock {
+                        if (inFlightResolves[key] === this) {
+                            inFlightResolves.remove(key)
                         }
                     }
 
@@ -116,15 +116,29 @@ class DirectDebridResolver(
 
         return try {
             if (streamUrl.startsWith("magnet:", ignoreCase = true)) {
-                // 1. Add Magnet
-                val addResponse = rdApi.addMagnet(auth, streamUrl)
-                val torrentId = addResponse.id
+                // Determine if we should create it
+                val existingTorrents = try {
+                    rdApi.getTorrents(auth)
+                } catch (e: Exception) {
+                    emptyList()
+                }
+
+                val magnetHash = streamUrl.substringAfter("urn:btih:").substringBefore("&").lowercase()
+                val existingMatch = existingTorrents.find { it.hash.lowercase() == magnetHash }
+                
+                val torrentId = if (existingMatch != null) {
+                    existingMatch.id
+                } else {
+                    val addResponse = rdApi.addMagnet(auth, streamUrl)
+                    addResponse.id
+                }
                 
                 val isFirstLocalRef = activeTorrentsMutex.withLock {
                     val count = activeTorrentRefs.getOrDefault(torrentId, 0)
                     activeTorrentRefs[torrentId] = count + 1
                     count == 0
                 }
+                val ownedByPeak = existingMatch == null
 
                 var success = false
                 try {
@@ -200,7 +214,7 @@ class DirectDebridResolver(
                         val count = activeTorrentRefs.getOrDefault(torrentId, 1) - 1
                         if (count <= 0) {
                             activeTorrentRefs.remove(torrentId)
-                            isFirstLocalRef && !success
+                            ownedByPeak && isFirstLocalRef && !success
                         } else {
                             activeTorrentRefs[torrentId] = count
                             false
@@ -208,7 +222,13 @@ class DirectDebridResolver(
                     }
                     if (shouldDelete) {
                         withContext(NonCancellable) {
-                            try { rdApi.deleteTorrent(auth, torrentId) } catch (cleanupEx: Exception) { cleanupEx.printStackTrace() }
+                            try { 
+                                kotlinx.coroutines.withTimeout(5_000L) {
+                                    rdApi.deleteTorrent(auth, torrentId) 
+                                }
+                            } catch (cleanupEx: Exception) { 
+                                cleanupEx.printStackTrace() 
+                            }
                         }
                     }
                 }

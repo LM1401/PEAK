@@ -17,6 +17,11 @@ interface RdApi {
         @Field("magnet") magnet: String
     ): RdAddMagnetResponse
 
+    @GET("torrents")
+    suspend fun getTorrents(
+        @Header("Authorization") auth: String
+    ): List<RdTorrentListItem>
+
     @GET("torrents/info/{id}")
     suspend fun getTorrentInfo(
         @Header("Authorization") auth: String,
@@ -48,6 +53,11 @@ interface RdApi {
 data class RdAddMagnetResponse(
     val id: String,
     val uri: String
+)
+
+data class RdTorrentListItem(
+    val id: String,
+    val hash: String
 )
 
 data class RdTorrentInfo(
