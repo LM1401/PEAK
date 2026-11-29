@@ -48,6 +48,7 @@ fun CinematicBackground(
     LaunchedEffect(activeKey, backdropUrl) {
         if (activeKey != null && !backdropUrl.isNullOrBlank()) {
             if (displayedBackdrop?.key != activeKey) {
+                kotlinx.coroutines.delay(250)
                 pendingBackdrop = BackdropState(activeKey, backdropUrl)
             }
         } else {

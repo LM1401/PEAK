@@ -18,6 +18,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
+import android.content.Context
+
 /**
  * ViewModel for the Home screen.
  * Optimized: Progressive content loading to ensure immediate UI responsiveness.
@@ -26,7 +28,11 @@ import kotlinx.coroutines.launch
 class HomeViewModel(
     private val repository: MovieRepository,
     private val continueWatchingRepository: com.example.peak.data.repository.ContinueWatchingRepository,
+    context: Context
 ) : ViewModel() {
+
+    private val appContext = context.applicationContext
+    private val imageLoader = com.example.peak.ui.image.PeakImageLoader.getInstance(appContext)
 
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
@@ -67,6 +73,15 @@ class HomeViewModel(
         repository.enrichedMediaFlow
             .onEach { enrichedMovie ->
                 addEnrichedPreview(enrichedMovie)
+                if (!enrichedMovie.titleLogoUrl.isNullOrBlank()) {
+                    com.example.peak.ui.image.ImageWarmingManager.warmLogo(
+                        appContext,
+                        imageLoader,
+                        enrichedMovie.mediaType,
+                        enrichedMovie.movieId,
+                        enrichedMovie.titleLogoUrl
+                    )
+                }
             }
             .launchIn(viewModelScope)
 
@@ -341,12 +356,13 @@ class HomeViewModel(
 
 class HomeViewModelFactory(
     private val repository: MovieRepository,
-    private val continueWatchingRepository: com.example.peak.data.repository.ContinueWatchingRepository
+    private val continueWatchingRepository: com.example.peak.data.repository.ContinueWatchingRepository,
+    private val context: Context
 ) : ViewModelProvider.Factory {
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         if (modelClass.isAssignableFrom(HomeViewModel::class.java)) {
             @Suppress("UNCHECKED_CAST")
-            return HomeViewModel(repository, continueWatchingRepository) as T
+            return HomeViewModel(repository, continueWatchingRepository, context) as T
         }
         throw IllegalArgumentException("Unknown ViewModel class")
     }

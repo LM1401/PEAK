@@ -95,7 +95,7 @@ fun PEAKApp() {
     ) {
         composable("home") {
             val homeViewModel: com.example.peak.ui.screens.home.HomeViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
-                factory = com.example.peak.ui.screens.home.HomeViewModelFactory(movieRepository, continueWatchingRepository)
+                factory = com.example.peak.ui.screens.home.HomeViewModelFactory(movieRepository, continueWatchingRepository, context)
             )
             HomeScreen(
                 viewModel = homeViewModel,

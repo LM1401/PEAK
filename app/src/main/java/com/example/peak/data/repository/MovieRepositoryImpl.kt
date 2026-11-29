@@ -126,13 +126,14 @@ class MovieRepositoryImpl(
     }
 
     private data class PrefetchTask(val movie: Movie, val cacheKey: String, val token: String)
+    private val prefetchTokenCounter = java.util.concurrent.atomic.AtomicLong(0)
 
     override fun prefetchMetadata(movies: List<Movie>) {
         movies.forEach { movie ->
             val cacheKey = getCacheKey(movie.movieId, movie.mediaType)
             if (movieDetailsCache[cacheKey]?.isEnriched == true) return@forEach
 
-            val token = UUID.randomUUID().toString()
+            val token = prefetchTokenCounter.incrementAndGet().toString()
             if (inFlightPrefetch.putIfAbsent(cacheKey, token) == null) {
                 val task = PrefetchTask(movie, cacheKey, token)
                 if (!prefetchChannel.trySend(task).isSuccess) {

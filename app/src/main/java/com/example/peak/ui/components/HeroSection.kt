@@ -44,9 +44,9 @@ fun HeroSection(
                 contentKey = { it?.movieId },
                 transitionSpec = {
                     fadeIn(
-                        animationSpec = tween(500, easing = FastOutSlowInEasing)
+                        animationSpec = tween(120, easing = FastOutSlowInEasing)
                     ) togetherWith fadeOut(
-                        animationSpec = tween(300, easing = FastOutSlowInEasing)
+                        animationSpec = tween(80, easing = FastOutSlowInEasing)
                     )
                 },
                 label = "HeroTransition"
