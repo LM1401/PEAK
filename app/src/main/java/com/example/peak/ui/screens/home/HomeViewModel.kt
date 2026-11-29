@@ -48,10 +48,25 @@ class HomeViewModel(
     private var focusDebounceJob: Job? = null
     private var hasUserInteracted = false
 
+    private val _enrichedPreviews = MutableStateFlow<Map<String, Movie>>(emptyMap())
+    val enrichedPreviews: StateFlow<Map<String, Movie>> = _enrichedPreviews.asStateFlow()
+
+    private fun addEnrichedPreview(movie: Movie) {
+        val key = "${movie.mediaType.name}_${movie.movieId}"
+        _enrichedPreviews.update { current ->
+            val updated = LinkedHashMap<String, Movie>(current)
+            updated[key] = movie
+            while (updated.size > 64) {
+                updated.remove(updated.keys.first())
+            }
+            updated
+        }
+    }
+
     init {
         repository.enrichedMediaFlow
             .onEach { enrichedMovie ->
-                updateRowMovie(enrichedMovie)
+                addEnrichedPreview(enrichedMovie)
             }
             .launchIn(viewModelScope)
 
@@ -133,7 +148,7 @@ class HomeViewModel(
                 mediaId = movie.movieId
             )
             val result = try {
-                repository.getMediaById(movie.movieId, movie.mediaType, requireFullDetails = true)
+                repository.getMediaById(movie.movieId, movie.mediaType, requireFullDetails = false)
             } catch (cancellation: kotlinx.coroutines.CancellationException) {
                 HeroLogoTrace.record(
                     event = HeroLogoTrace.Event.INITIAL_HERO_DETAIL_CANCELLED,
@@ -153,6 +168,7 @@ class HomeViewModel(
             }
 
             result.onSuccess { enriched ->
+                addEnrichedPreview(enriched)
                 val hasLogo = !enriched.titleLogoUrl.isNullOrBlank()
                 HeroLogoTrace.record(
                     event = HeroLogoTrace.Event.INITIAL_HERO_DETAIL_SUCCEEDED,
@@ -306,6 +322,7 @@ class HomeViewModel(
             focusDebounceJob = viewModelScope.launch {
                 delay(600L)
                 repository.getMediaById(movieId, mediaType, requireFullDetails = false).onSuccess { movie ->
+                    addEnrichedPreview(movie)
                     if (_focusState.value?.movieId == movieId && _focusState.value?.mediaType == mediaType && _focusState.value?.rowId == rowId) {
                         _focusState.value = FocusState(rowId, movieId, mediaType, movie)
                     }

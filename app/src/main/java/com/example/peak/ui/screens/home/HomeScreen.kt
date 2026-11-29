@@ -144,7 +144,14 @@ fun HomeScreen(
     }
 
     val currentFocusState by focusStateFlow.collectAsState()
-    val focusedMovie = currentFocusState?.movie
+    val enrichedPreviews by viewModel.enrichedPreviews.collectAsState()
+    val focusedMovie = remember(currentFocusState, enrichedPreviews) {
+        val focusMovie = currentFocusState?.movie
+        if (focusMovie != null) {
+            val key = "${focusMovie.mediaType.name}_${focusMovie.movieId}"
+            enrichedPreviews[key] ?: focusMovie
+        } else null
+    }
 
     HomeBaseLayout(
         selectedSidebarItem = SidebarItemType.HOME,

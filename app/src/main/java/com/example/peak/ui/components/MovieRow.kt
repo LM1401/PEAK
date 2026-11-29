@@ -128,19 +128,14 @@ fun MovieRow(
         }
     }
 
-    val isFocused by remember(row.id) { 
-        focusStateFlow.map { it?.rowId == row.id }.distinctUntilChanged() 
-    }.collectAsState(initial = false)
+    val rowFocusState by remember(row.id) {
+        focusStateFlow.map { state -> state?.takeIf { it.rowId == row.id } }.distinctUntilChanged()
+    }.collectAsState(initial = null)
 
-    val focusedMovieId by remember(row.id) { 
-        focusStateFlow.map { if (it?.rowId == row.id) it.movieId else null }.distinctUntilChanged() 
-    }.collectAsState(initial = null)
-    val focusedMediaType by remember(row.id) {
-        focusStateFlow.map { if (it?.rowId == row.id) it.mediaType else null }.distinctUntilChanged()
-    }.collectAsState(initial = null)
-    val focusedStateMovie by remember(row.id) {
-        focusStateFlow.map { if (it?.rowId == row.id) it.movie else null }.distinctUntilChanged()
-    }.collectAsState(initial = null)
+    val isFocused = rowFocusState != null
+    val focusedMovieId = rowFocusState?.movieId
+    val focusedMediaType = rowFocusState?.mediaType
+    val focusedStateMovie = rowFocusState?.movie
 
     val focusedMovie = remember(row.movies, focusedMovieId, focusedMediaType, focusedStateMovie) {
         resolveFocusedMovie(row.movies, focusedMovieId, focusedMediaType, focusedStateMovie)

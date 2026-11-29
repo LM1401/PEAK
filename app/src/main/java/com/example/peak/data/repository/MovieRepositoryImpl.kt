@@ -22,6 +22,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -472,7 +473,9 @@ class MovieRepositoryImpl(
 
             return@withLock when {
                 result.data != null -> {
-                    val newEnriched = result.data.toEnrichedMovie(type)
+                    val newEnriched = withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        result.data.toEnrichedMovie(type)
+                    }
                     val existing = movieDetailsCache[cacheKey]
 
                     val (preservedLogoUrl, preservedAspectRatio, preservedLogoSource) = if (existing != null && newEnriched.titleLogoUrl.isNullOrBlank() && !existing.titleLogoUrl.isNullOrBlank()) {
