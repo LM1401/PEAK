@@ -1,0 +1,1011 @@
+﻿diff --git a/app/src/main/java/com/example/peak/MainActivity.kt b/app/src/main/java/com/example/peak/MainActivity.kt
+index 9dfe1bd..95610d7 100644
+--- a/app/src/main/java/com/example/peak/MainActivity.kt
++++ b/app/src/main/java/com/example/peak/MainActivity.kt
+@@ -304,11 +304,13 @@ fun PEAKApp() {
+             val episode = episodeStr?.toIntOrNull()
+ 
+             val addonRepository = remember { PeakDependencyProvider.getAddonRepository(context) }
++            val directDebridResolver = remember { PeakDependencyProvider.getDirectDebridResolver(context) }
+             val streamHandoffManager = remember { PeakDependencyProvider.getStreamHandoffManager() }
+             val streamViewModel: com.example.peak.ui.screens.stream_selection.StreamSelectionViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
+                 factory = com.example.peak.ui.screens.stream_selection.StreamSelectionViewModelFactory(
+                     movieRepository,
+-                    addonRepository
++                    addonRepository,
++                    directDebridResolver
+                 )
+             )
+ 
+diff --git a/app/src/main/java/com/example/peak/PeakDependencyProvider.kt b/app/src/main/java/com/example/peak/PeakDependencyProvider.kt
+index 6577780..f4c71e0 100644
+--- a/app/src/main/java/com/example/peak/PeakDependencyProvider.kt
++++ b/app/src/main/java/com/example/peak/PeakDependencyProvider.kt
+@@ -107,9 +107,12 @@ object PeakDependencyProvider {
+     }
+ 
+     private var directDebridResolver: com.example.peak.data.debrid.DirectDebridResolver? = null
+-    fun getDirectDebridResolver(): com.example.peak.data.debrid.DirectDebridResolver {
++    fun getDirectDebridResolver(context: Context): com.example.peak.data.debrid.DirectDebridResolver {
+         return directDebridResolver ?: synchronized(this) {
+-            directDebridResolver ?: com.example.peak.data.debrid.DirectDebridResolver().also { directDebridResolver = it }
++            directDebridResolver ?: com.example.peak.data.debrid.DirectDebridResolver(
++                rdApi = RetrofitInstance.rdApi,
++                settingsRepository = getSettingsRepository(context)
++            ).also { directDebridResolver = it }
+         }
+     }
+ }
+diff --git a/app/src/main/java/com/example/peak/data/debrid/DebridFileSelection.kt b/app/src/main/java/com/example/peak/data/debrid/DebridFileSelection.kt
+index 0a9d997..8ae8e96 100644
+--- a/app/src/main/java/com/example/peak/data/debrid/DebridFileSelection.kt
++++ b/app/src/main/java/com/example/peak/data/debrid/DebridFileSelection.kt
+@@ -14,20 +14,24 @@ object DebridFileSelection {
+ 
+         if (videoFiles.isEmpty()) return null
+ 
++        if (fileIdx != null && fileIdx >= 0) {
++            val idxFile = files.find { it.id == fileIdx.toString() } ?: files.getOrNull(fileIdx)
++            if (idxFile != null && videoFiles.contains(idxFile)) return idxFile
++        }
++
+         if (season != null && episode != null) {
+             // Attempt episode regex matching
+             val regexS01E02 = Pattern.compile("S%02dE%02d".format(season, episode), Pattern.CASE_INSENSITIVE)
+             val regex1x02 = Pattern.compile("%dx%02d".format(season, episode), Pattern.CASE_INSENSITIVE)
+-
+-            val match = videoFiles.firstOrNull {
++            
++            val match = videoFiles.firstOrNull { 
+                 regexS01E02.matcher(it.filename).find() || regex1x02.matcher(it.filename).find()
+             }
+             if (match != null) return match
+-        }
+-
+-        if (fileIdx != null && fileIdx < files.size) {
+-            val idxFile = files[fileIdx]
+-            if (videoFiles.contains(idxFile)) return idxFile
++            
++            // If it's a TV show and we can't confidently match the episode, we shouldn't just pick the biggest file 
++            // as it might be a random other episode in a season pack.
++            return null
+         }
+ 
+         return videoFiles.maxByOrNull { it.bytes }
+diff --git a/app/src/main/java/com/example/peak/data/debrid/DirectDebridResolver.kt b/app/src/main/java/com/example/peak/data/debrid/DirectDebridResolver.kt
+index a7298a5..151cf89 100644
+--- a/app/src/main/java/com/example/peak/data/debrid/DirectDebridResolver.kt
++++ b/app/src/main/java/com/example/peak/data/debrid/DirectDebridResolver.kt
+@@ -1,5 +1,11 @@
+ package com.example.peak.data.debrid
+ 
++import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Deferred
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.SupervisorJob
++import kotlinx.coroutines.async
++import kotlinx.coroutines.coroutineScope
+ import kotlinx.coroutines.flow.Flow
+ import kotlinx.coroutines.flow.flow
+ import kotlinx.coroutines.sync.Mutex
+@@ -7,7 +13,10 @@ import kotlinx.coroutines.sync.withLock
+ import java.util.LinkedHashMap
+ import kotlin.time.Duration.Companion.minutes
+ 
+-class DirectDebridResolver {
++class DirectDebridResolver(
++    private val rdApi: com.example.peak.data.remote.api.RdApi,
++    private val settingsRepository: com.example.peak.data.repository.SettingsRepository
++) {
+     private val ttlMillis = 15.minutes.inWholeMilliseconds
+     private val maxCacheSize = 100
+ 
+@@ -16,59 +25,187 @@ class DirectDebridResolver {
+         val timestamp: Long
+     )
+ 
+-    private val resolvedCache = object : LinkedHashMap<String, CachedLink>(maxCacheSize, 0.75f, true) {
+-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedLink>?): Boolean {
++    data class ResolveKey(
++        val streamUrl: String,
++        val season: Int?,
++        val episode: Int?,
++        val fileIdx: Int?
++    )
++
++    private val resolvedCache = object : LinkedHashMap<ResolveKey, CachedLink>(maxCacheSize, 0.75f, true) {
++        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<ResolveKey, CachedLink>?): Boolean {
+             return size > maxCacheSize
+         }
+     }
+ 
+-    private val inFlightResolves = mutableMapOf<String, Mutex>()
++    private val inFlightResolves = mutableMapOf<ResolveKey, Deferred<String?>>()
+     private val inFlightMapMutex = Mutex()
++    private val resolverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+ 
+-    suspend fun resolveStream(streamUrl: String, forceRefresh: Boolean = false): String? {
++    suspend fun resolveStream(
++        streamUrl: String, 
++        forceRefresh: Boolean = false,
++        season: Int? = null,
++        episode: Int? = null,
++        fileIdx: Int? = null
++    ): String? {
+         val now = System.currentTimeMillis()
++        val key = ResolveKey(streamUrl, season, episode, fileIdx)
++
+         if (!forceRefresh) {
+             synchronized(resolvedCache) {
+-                val cached = resolvedCache[streamUrl]
++                val cached = resolvedCache[key]
+                 if (cached != null && now - cached.timestamp < ttlMillis) {
+                     return cached.url
+                 }
+             }
+         }
+ 
+-        val mutex = inFlightMapMutex.withLock {
+-            inFlightResolves.getOrPut(streamUrl) { Mutex() }
+-        }
+-
+-        return mutex.withLock {
+-            if (!forceRefresh) {
+-                synchronized(resolvedCache) {
+-                    val cached = resolvedCache[streamUrl]
+-                    if (cached != null && now - cached.timestamp < ttlMillis) {
+-                        return cached.url
++        val deferred = inFlightMapMutex.withLock {
++            val existing = inFlightResolves[key]
++            if (existing != null) {
++                existing
++            } else {
++                val newDeferred = resolverScope.async {
++                    val resolved = try {
++                        if (!forceRefresh) {
++                            synchronized(resolvedCache) {
++                                val cached = resolvedCache[key]
++                                if (cached != null && System.currentTimeMillis() - cached.timestamp < ttlMillis) {
++                                    return@async cached.url
++                                }
++                            }
++                        }
++                        performResolve(streamUrl, season, episode, fileIdx)
++                    } catch (e: kotlinx.coroutines.CancellationException) {
++                        throw e
++                    } finally {
++                        inFlightMapMutex.withLock {
++                            if (inFlightResolves[key] === this) {
++                                inFlightResolves.remove(key)
++                            }
++                        }
+                     }
+-                }
+-            }
+ 
+-            val resolved = performResolve(streamUrl)
++                    if (resolved != null) {
++                        synchronized(resolvedCache) {
++                            resolvedCache[key] = CachedLink(resolved, System.currentTimeMillis())
++                        }
++                    }
+ 
+-            if (resolved != null) {
+-                synchronized(resolvedCache) {
+-                    resolvedCache[streamUrl] = CachedLink(resolved, System.currentTimeMillis())
++                    resolved
+                 }
++                inFlightResolves[key] = newDeferred
++                newDeferred
+             }
++        }
+ 
+-            inFlightMapMutex.withLock {
+-                inFlightResolves.remove(streamUrl)
+-            }
++        return deferred.await()
++    }
+ 
+-            resolved
++    private suspend fun performResolve(streamUrl: String, season: Int?, episode: Int?, fileIdx: Int?): String? {
++        val apiKey = settingsRepository.realDebridApiKey.value
++        if (apiKey.isNullOrBlank()) {
++            return null
+         }
+-    }
++        val auth = "Bearer $apiKey"
++
++        return try {
++            if (streamUrl.startsWith("magnet:", ignoreCase = true)) {
++                // 1. Add Magnet
++                val addResponse = rdApi.addMagnet(auth, streamUrl)
++                val torrentId = addResponse.id
++                var created = false
++
++                try {
++                    // 2. Poll until we can select files
++                    var currentInfo = rdApi.getTorrentInfo(auth, torrentId)
++                    
++                    try {
++                        val addedInstant = java.time.Instant.parse(currentInfo.added)
++                        created = java.time.Duration.between(addedInstant, java.time.Instant.now()).abs().toMinutes() < 5
++                    } catch (e: Exception) {
++                        // Safe fallback: assume false so we don't accidentally delete an existing torrent
++                        created = false
++                    }
++                    
++                    var selectionRetries = 0
++                    while (currentInfo.status == "magnet_conversion" && selectionRetries < 15) {
++                        kotlinx.coroutines.delay(2000)
++                        currentInfo = rdApi.getTorrentInfo(auth, torrentId)
++                        selectionRetries++
++                    }
+ 
+-    private suspend fun performResolve(streamUrl: String): String? {
+-        // TODO: Implement actual Real-Debrid clientResolve / torrent resolution logic
+-        // This is a placeholder for the actual implementation
+-        return streamUrl
++                    var selectedFileId: String? = null
++                    if (currentInfo.status == "waiting_files_selection") {
++                        val debridFiles = currentInfo.files.map { f -> DebridFile(f.id.toString(), f.path, f.bytes) }
++                        val selectedFile = DebridFileSelection.selectBestFile(debridFiles, season, episode, fileIdx)
++                            ?: throw Exception("No suitable video file found in torrent")
++                        selectedFileId = selectedFile.id
++
++                        rdApi.selectFiles(auth, torrentId, selectedFile.id)
++                        currentInfo = rdApi.getTorrentInfo(auth, torrentId)
++                    } else if (currentInfo.status == "downloaded") {
++                        // If it was instantly downloaded (cached), try to figure out which file to grab if multiple.
++                        val debridFiles = currentInfo.files.filter { it.selected == 1 }.map { f -> DebridFile(f.id.toString(), f.path, f.bytes) }
++                        val selectedFile = DebridFileSelection.selectBestFile(debridFiles, season, episode, fileIdx)
++                            ?: throw Exception("No suitable video file found in cached torrent")
++                        selectedFileId = selectedFile.id
++                    }
++
++                    // 3. Poll until downloaded (cached should be instant, but just in case)
++                    var retries = 0
++                    while (currentInfo.status in listOf("queued", "downloading", "compressing", "uploading") && retries < 60) {
++                        kotlinx.coroutines.delay(3000)
++                        currentInfo = rdApi.getTorrentInfo(auth, torrentId)
++                        retries++
++                    }
++
++                    if (currentInfo.status in listOf("magnet_error", "virus", "dead", "error")) {
++                        throw Exception("Torrent failed: ${currentInfo.status}")
++                    }
++                    if (currentInfo.status != "downloaded") {
++                        throw Exception("Torrent failed or timed out: ${currentInfo.status}")
++                    }
++
++                    if (selectedFileId == null) {
++                        throw Exception("No video file was selected during torrent resolution")
++                    }
++
++                    val selectedFiles = currentInfo.files.filter { it.selected == 1 }
++                    val linkIndex = selectedFiles.indexOfFirst { it.id.toString() == selectedFileId }
++                    
++                    if (linkIndex < 0) {
++                        throw Exception("Selected file was not found in Real-Debrid selected-file list")
++                    }
++                    
++                    if (currentInfo.links.isEmpty()) {
++                        throw Exception("No download link generated by Real-Debrid")
++                    }
++                    val rawLink = currentInfo.links.getOrNull(linkIndex)
++                        ?: throw Exception("Download link index $linkIndex out of bounds for links size ${currentInfo.links.size}")
++
++                    // 4. Unrestrict Link
++                    val unrestrictResponse = rdApi.unrestrictLink(auth, rawLink)
++                    unrestrictResponse.download
++                } catch (e: kotlinx.coroutines.CancellationException) {
++                    // Cleanup torrent on failure if we created it
++                    try { if (created) rdApi.deleteTorrent(auth, torrentId) } catch (cleanupEx: Exception) { cleanupEx.printStackTrace() }
++                    throw e
++                } catch (e: Exception) {
++                    try { if (created) rdApi.deleteTorrent(auth, torrentId) } catch (cleanupEx: Exception) { cleanupEx.printStackTrace() }
++                    throw e
++                }
++            } else {
++                // Try to unrestrict normal link
++                val response = rdApi.unrestrictLink(auth, streamUrl)
++                response.download
++            }
++        } catch (e: kotlinx.coroutines.CancellationException) {
++            throw e
++        } catch (e: Exception) {
++            e.printStackTrace()
++            null
++        }
+     }
+ }
+\ No newline at end of file
+diff --git a/app/src/main/java/com/example/peak/data/remote/api/RdApi.kt b/app/src/main/java/com/example/peak/data/remote/api/RdApi.kt
+new file mode 100644
+index 0000000..1d7e6d4
+--- /dev/null
++++ b/app/src/main/java/com/example/peak/data/remote/api/RdApi.kt
+@@ -0,0 +1,88 @@
++package com.example.peak.data.remote.api
++
++import com.google.gson.annotations.SerializedName
++import okhttp3.ResponseBody
++import retrofit2.http.Field
++import retrofit2.http.FormUrlEncoded
++import retrofit2.http.GET
++import retrofit2.http.Header
++import retrofit2.http.POST
++import retrofit2.http.Path
++
++interface RdApi {
++    @FormUrlEncoded
++    @POST("torrents/addMagnet")
++    suspend fun addMagnet(
++        @Header("Authorization") auth: String,
++        @Field("magnet") magnet: String
++    ): RdAddMagnetResponse
++
++    @GET("torrents/info/{id}")
++    suspend fun getTorrentInfo(
++        @Header("Authorization") auth: String,
++        @Path("id") id: String
++    ): RdTorrentInfo
++
++    @FormUrlEncoded
++    @POST("torrents/selectFiles/{id}")
++    suspend fun selectFiles(
++        @Header("Authorization") auth: String,
++        @Path("id") id: String,
++        @Field("files") files: String
++    ): ResponseBody // Returns 204 No Content usually
++
++    @FormUrlEncoded
++    @POST("unrestrict/link")
++    suspend fun unrestrictLink(
++        @Header("Authorization") auth: String,
++        @Field("link") link: String
++    ): RdUnrestrictResponse
++
++    @GET("torrents/delete/{id}")
++    suspend fun deleteTorrent(
++        @Header("Authorization") auth: String,
++        @Path("id") id: String
++    ): ResponseBody
++}
++
++data class RdAddMagnetResponse(
++    val id: String,
++    val uri: String
++)
++
++data class RdTorrentInfo(
++    val id: String,
++    val filename: String,
++    val original_filename: String,
++    val hash: String,
++    val bytes: Long,
++    val original_bytes: Long,
++    val host: String,
++    val split: Int,
++    val progress: Int,
++    val status: String,
++    val added: String,
++    val files: List<RdFile>,
++    val links: List<String>
++)
++
++data class RdFile(
++    val id: Int,
++    val path: String,
++    val bytes: Long,
++    val selected: Int
++)
++
++data class RdUnrestrictResponse(
++    val id: String,
++    val filename: String,
++    val mimeType: String,
++    val filesize: Long,
++    val link: String,
++    val host: String,
++    val host_icon: String,
++    val chunks: Int,
++    val crc: Int,
++    val download: String,
++    val streamable: Int
++)
+diff --git a/app/src/main/java/com/example/peak/data/remote/retrofit/RetrofitInstance.kt b/app/src/main/java/com/example/peak/data/remote/retrofit/RetrofitInstance.kt
+index 7233a6e..7451b79 100644
+--- a/app/src/main/java/com/example/peak/data/remote/retrofit/RetrofitInstance.kt
++++ b/app/src/main/java/com/example/peak/data/remote/retrofit/RetrofitInstance.kt
+@@ -68,4 +68,13 @@ object RetrofitInstance {
+             .build()
+             .create(com.example.peak.data.remote.api.TraktApi::class.java)
+     }
++
++    val rdApi: com.example.peak.data.remote.api.RdApi by lazy {
++        Retrofit.Builder()
++            .baseUrl("https://api.real-debrid.com/rest/1.0/")
++            .client(client)
++            .addConverterFactory(GsonConverterFactory.create())
++            .build()
++            .create(com.example.peak.data.remote.api.RdApi::class.java)
++    }
+ }
+diff --git a/app/src/main/java/com/example/peak/data/repository/SettingsRepository.kt b/app/src/main/java/com/example/peak/data/repository/SettingsRepository.kt
+index 632220a..e077b0c 100644
+--- a/app/src/main/java/com/example/peak/data/repository/SettingsRepository.kt
++++ b/app/src/main/java/com/example/peak/data/repository/SettingsRepository.kt
+@@ -27,6 +27,9 @@ class SettingsRepository(
+     private val _debugModeEnabled = MutableStateFlow(storage.getDebugModeEnabled())
+     val debugModeEnabled: StateFlow<Boolean> = _debugModeEnabled.asStateFlow()
+ 
++    private val _realDebridApiKey = MutableStateFlow(storage.getRealDebridApiKey())
++    val realDebridApiKey: StateFlow<String?> = _realDebridApiKey.asStateFlow()
++
+     suspend fun setAutoPlayEnabled(enabled: Boolean) = mutex.withLock {
+         if (_autoPlayEnabled.value == enabled) return@withLock
+         _autoPlayEnabled.value = enabled
+@@ -43,6 +46,14 @@ class SettingsRepository(
+         }
+     }
+ 
++    suspend fun setRealDebridApiKey(apiKey: String?) = mutex.withLock {
++        if (_realDebridApiKey.value == apiKey) return@withLock
++        _realDebridApiKey.value = apiKey
++        withContext(Dispatchers.IO) {
++            storage.setRealDebridApiKey(apiKey)
++        }
++    }
++
+     @OptIn(coil.annotation.ExperimentalCoilApi::class)
+     suspend fun clearAppCache(context: Context) = withContext(Dispatchers.IO) {
+         try {
+diff --git a/app/src/main/java/com/example/peak/data/settings/SettingsStorage.kt b/app/src/main/java/com/example/peak/data/settings/SettingsStorage.kt
+index 2990781..818eb44 100644
+--- a/app/src/main/java/com/example/peak/data/settings/SettingsStorage.kt
++++ b/app/src/main/java/com/example/peak/data/settings/SettingsStorage.kt
+@@ -20,6 +20,7 @@ open class SettingsStorage(
+         private const val PREFS_NAME = "peak_settings_prefs"
+         private const val KEY_AUTO_PLAY = "pref_auto_play"
+         private const val KEY_DEBUG_MODE = "pref_debug_mode"
++        private const val KEY_REAL_DEBRID_API_KEY = "pref_real_debrid_api_key"
+ 
+         public const val DEFAULT_AUTO_PLAY = true
+         public const val DEFAULT_DEBUG_MODE = false
+@@ -58,4 +59,25 @@ open class SettingsStorage(
+             Log.e("SETTINGS_STORAGE", "Failed to write debug_mode preference", e)
+         }
+     }
++
++    open fun getRealDebridApiKey(): String? {
++        return try {
++            prefs?.getString(KEY_REAL_DEBRID_API_KEY, null)
++        } catch (e: Exception) {
++            Log.e("SETTINGS_STORAGE", "Failed to read real_debrid_api_key preference", e)
++            null
++        }
++    }
++
++    open fun setRealDebridApiKey(apiKey: String?) {
++        try {
++            if (apiKey.isNullOrBlank()) {
++                prefs?.edit()?.remove(KEY_REAL_DEBRID_API_KEY)?.apply()
++            } else {
++                prefs?.edit()?.putString(KEY_REAL_DEBRID_API_KEY, apiKey)?.apply()
++            }
++        } catch (e: Exception) {
++            Log.e("SETTINGS_STORAGE", "Failed to write real_debrid_api_key preference", e)
++        }
++    }
+ }
+diff --git a/app/src/main/java/com/example/peak/player/StreamPlayability.kt b/app/src/main/java/com/example/peak/player/StreamPlayability.kt
+index 09d8aaa..61f784b 100644
+--- a/app/src/main/java/com/example/peak/player/StreamPlayability.kt
++++ b/app/src/main/java/com/example/peak/player/StreamPlayability.kt
+@@ -10,7 +10,8 @@ sealed class StreamPlayability {
+         val url: String,
+         val headers: Map<String, String> = emptyMap(),
+         val streamName: String? = null,
+-        val streamTitle: String? = null
++        val streamTitle: String? = null,
++        val isResolvableDebrid: Boolean = false
+     ) : StreamPlayability()
+ 
+     data class Unsupported(
+@@ -36,7 +37,8 @@ fun AddonStream.classifyPlayability(): StreamPlayability {
+                 url = directUrl,
+                 headers = proxyHeaders,
+                 streamName = name,
+-                streamTitle = title
++                streamTitle = title,
++                isResolvableDebrid = true // HTTP URLs might be real-debrid unrestrict candidates
+             )
+         } else {
+             return StreamPlayability.Unsupported("Unsupported URL scheme '$directUrl'. Only HTTP and HTTPS are supported.")
+@@ -44,7 +46,13 @@ fun AddonStream.classifyPlayability(): StreamPlayability {
+     }
+ 
+     if (!infoHash.isNullOrBlank()) {
+-        return StreamPlayability.Unsupported("Raw BitTorrent infohash streams are not supported directly. A Debrid or proxy add-on is required.")
++        val magnet = "magnet:?xt=urn:btih:$infoHash"
++        return StreamPlayability.Playable(
++            url = magnet,
++            streamName = name,
++            streamTitle = title,
++            isResolvableDebrid = true
++        )
+     }
+ 
+     if (!externalUrl.isNullOrBlank()) {
+diff --git a/app/src/main/java/com/example/peak/player/network/PlayerPlaybackNetworking.kt b/app/src/main/java/com/example/peak/player/network/PlayerPlaybackNetworking.kt
+index e7c820f..db3ce31 100644
+--- a/app/src/main/java/com/example/peak/player/network/PlayerPlaybackNetworking.kt
++++ b/app/src/main/java/com/example/peak/player/network/PlayerPlaybackNetworking.kt
+@@ -2,35 +2,47 @@ package com.example.peak.player.network
+ 
+ import androidx.media3.datasource.okhttp.OkHttpDataSource
+ import okhttp3.OkHttpClient
+-import java.security.SecureRandom
+-import java.security.cert.X509Certificate
+ import java.util.concurrent.TimeUnit
+-import javax.net.ssl.SSLContext
+-import javax.net.ssl.TrustManager
+-import javax.net.ssl.X509TrustManager
+ 
+ object PlayerPlaybackNetworking {
+     fun createOkHttpClient(): OkHttpClient {
+-        val trustAllCerts = arrayOf<TrustManager>(object : X509TrustManager {
+-            override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
+-            override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
+-            override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
+-        })
+-
+-        val sslContext = SSLContext.getInstance("SSL")
+-        sslContext.init(null, trustAllCerts, SecureRandom())
+-
+         return OkHttpClient.Builder()
+             .dns(IPv4FirstDns())
+             .socketFactory(PlaybackSocketFactory())
+-            .sslSocketFactory(sslContext.socketFactory, trustAllCerts[0] as X509TrustManager)
+-            .hostnameVerifier { _, _ -> true }
+             .connectTimeout(10, TimeUnit.SECONDS)
+             .readTimeout(30, TimeUnit.SECONDS)
++            .addNetworkInterceptor { chain ->
++                val originalRequest = chain.call().request()
++                val currentRequest = chain.request()
++                
++                val originalHost = originalRequest.url.host
++                val currentHost = currentRequest.url.host
++                val originalScheme = originalRequest.url.scheme
++                val currentScheme = currentRequest.url.scheme
++                val originalPort = originalRequest.url.port
++                val currentPort = currentRequest.url.port
++                
++                if (originalHost != currentHost || originalScheme != currentScheme || originalPort != currentPort) {
++                    val strippedRequest = currentRequest.newBuilder()
++                        .removeHeader("Authorization")
++                        .removeHeader("Cookie")
++                        .removeHeader("Referer")
++                        .removeHeader("Origin")
++                        .build()
++                    chain.proceed(strippedRequest)
++                } else {
++                    chain.proceed(currentRequest)
++                }
++            }
+             .build()
+     }
+ 
+-    fun createDataSourceFactory(): OkHttpDataSource.Factory {
+-        return OkHttpDataSource.Factory(createOkHttpClient())
++    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
++    fun createDataSourceFactory(headers: Map<String, String> = emptyMap()): OkHttpDataSource.Factory {
++        val factory = OkHttpDataSource.Factory(createOkHttpClient())
++        if (headers.isNotEmpty()) {
++            factory.setDefaultRequestProperties(headers.filterKeys { !it.equals("Range", ignoreCase = true) })
++        }
++        return factory
+     }
+ }
+\ No newline at end of file
+diff --git a/app/src/main/java/com/example/peak/ui/screens/player/PlayerScreen.kt b/app/src/main/java/com/example/peak/ui/screens/player/PlayerScreen.kt
+index 728c2d9..1bd84da 100644
+--- a/app/src/main/java/com/example/peak/ui/screens/player/PlayerScreen.kt
++++ b/app/src/main/java/com/example/peak/ui/screens/player/PlayerScreen.kt
+@@ -50,7 +50,11 @@ fun PlayerScreen(
+     val lifecycleOwner = LocalLifecycleOwner.current
+ 
+     val viewModel: PlayerViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
+-        factory = PlayerViewModelFactory(continueWatchingRepository, movieRepository)
++        factory = PlayerViewModelFactory(
++            repository = continueWatchingRepository,
++            movieRepository = movieRepository,
++            directDebridResolver = com.example.peak.PeakDependencyProvider.getDirectDebridResolver(context)
++        )
+     )
+ 
+     val isLoading by viewModel.isLoading.collectAsState()
+@@ -74,7 +78,7 @@ fun PlayerScreen(
+         // One-shot synchronization for playback session
+         val session = viewModel.playbackSession.filterNotNull().first()
+         
+-        val dataSourceFactory = com.example.peak.player.network.PlayerPlaybackNetworking.createDataSourceFactory()
++        val dataSourceFactory = com.example.peak.player.network.PlayerPlaybackNetworking.createDataSourceFactory(session.headers)
+         val mediaSource = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(dataSourceFactory)
+             .createMediaSource(androidx.media3.common.MediaItem.fromUri(session.videoUrl))
+         exoPlayer.setMediaSource(mediaSource)
+diff --git a/app/src/main/java/com/example/peak/ui/screens/player/PlayerViewModel.kt b/app/src/main/java/com/example/peak/ui/screens/player/PlayerViewModel.kt
+index fe6cbdd..a9697ca 100644
+--- a/app/src/main/java/com/example/peak/ui/screens/player/PlayerViewModel.kt
++++ b/app/src/main/java/com/example/peak/ui/screens/player/PlayerViewModel.kt
+@@ -12,6 +12,7 @@ import com.example.peak.player.StreamPlayability
+ import com.example.peak.player.classifyPlayability
+ import kotlinx.coroutines.flow.*
+ import kotlinx.coroutines.launch
++import android.net.Uri
+ 
+ /**
+  * ViewModel for managing playback state and persisting progress.
+@@ -19,7 +20,8 @@ import kotlinx.coroutines.launch
+ class PlayerViewModel @JvmOverloads constructor(
+     private val repository: ContinueWatchingRepository,
+     private val movieRepository: MovieRepository,
+-    private val streamHandoffManager: StreamHandoffManager = StreamHandoffManager
++    private val streamHandoffManager: StreamHandoffManager = StreamHandoffManager,
++    private val directDebridResolver: com.example.peak.data.debrid.DirectDebridResolver
+ ) : ViewModel() {
+ 
+     // Authoritative Playback Session State
+@@ -83,11 +85,44 @@ class PlayerViewModel @JvmOverloads constructor(
+             if (handoffStream != null) {
+                 when (val playability = handoffStream.classifyPlayability()) {
+                     is StreamPlayability.Playable -> {
++                        val finalUrl = if (playability.isResolvableDebrid) {
++                            try {
++                                directDebridResolver.resolveStream(
++                                    streamUrl = playability.url, 
++                                    season = handoffEntry.season, 
++                                    episode = handoffEntry.episode, 
++                                    fileIdx = handoffStream.fileIdx
++                                ) ?: playability.url
++                            } catch (e: kotlinx.coroutines.CancellationException) {
++                                throw e
++                            } catch (e: Exception) {
++                                _errorMessage.value = e.message ?: "Failed to resolve stream"
++                                _isLoading.value = false
++                                return@launch
++                            }
++                        } else {
++                            playability.url
++                        }
++
++                        val originalHost = Uri.parse(playability.url).host
++                        val finalHost = Uri.parse(finalUrl).host
++                        
++                        val finalHeaders = if (playability.isResolvableDebrid || (originalHost != null && finalHost != null && originalHost != finalHost)) {
++                            playability.headers.filterKeys { 
++                                !it.equals("Authorization", ignoreCase = true) && 
++                                !it.equals("Cookie", ignoreCase = true) &&
++                                !it.equals("Referer", ignoreCase = true) &&
++                                !it.equals("Origin", ignoreCase = true)
++                            }
++                        } else {
++                            playability.headers
++                        }
++
+                         _playbackSession.value = PlaybackSession(
+                             mediaId = id,
+                             mediaType = type,
+-                            videoUrl = playability.url,
+-                            headers = playability.headers,
++                            videoUrl = finalUrl,
++                            headers = finalHeaders,
+                             resumePosition = resumePos,
+                             token = tokenAtStart,
+                             title = playability.streamTitle ?: playability.streamName,
+@@ -216,12 +251,13 @@ class PlayerViewModel @JvmOverloads constructor(
+ class PlayerViewModelFactory @JvmOverloads constructor(
+     private val repository: ContinueWatchingRepository,
+     private val movieRepository: MovieRepository,
+-    private val streamHandoffManager: StreamHandoffManager = StreamHandoffManager
++    private val streamHandoffManager: StreamHandoffManager = StreamHandoffManager,
++    private val directDebridResolver: com.example.peak.data.debrid.DirectDebridResolver
+ ) : ViewModelProvider.Factory {
+     override fun <T : ViewModel> create(modelClass: Class<T>): T {
+         if (modelClass.isAssignableFrom(PlayerViewModel::class.java)) {
+             @Suppress("UNCHECKED_CAST")
+-            return PlayerViewModel(repository, movieRepository, streamHandoffManager) as T
++            return PlayerViewModel(repository, movieRepository, streamHandoffManager, directDebridResolver) as T
+         }
+         throw IllegalArgumentException("Unknown ViewModel class")
+     }
+diff --git a/app/src/main/java/com/example/peak/ui/screens/stream_selection/StreamSelectionViewModel.kt b/app/src/main/java/com/example/peak/ui/screens/stream_selection/StreamSelectionViewModel.kt
+index a8aaed5..8abf7d6 100644
+--- a/app/src/main/java/com/example/peak/ui/screens/stream_selection/StreamSelectionViewModel.kt
++++ b/app/src/main/java/com/example/peak/ui/screens/stream_selection/StreamSelectionViewModel.kt
+@@ -20,7 +20,8 @@ import kotlinx.coroutines.launch
+  */
+ class StreamSelectionViewModel(
+     private val movieRepository: MovieRepository,
+-    private val addonRepository: AddonRepository
++    private val addonRepository: AddonRepository,
++    private val directDebridResolver: com.example.peak.data.debrid.DirectDebridResolver
+ ) : ViewModel() {
+ 
+     private val _uiState = MutableStateFlow(StreamSelectionUiState())
+@@ -222,12 +223,13 @@ class StreamSelectionViewModel(
+ 
+ class StreamSelectionViewModelFactory(
+     private val movieRepository: MovieRepository,
+-    private val addonRepository: AddonRepository
++    private val addonRepository: AddonRepository,
++    private val directDebridResolver: com.example.peak.data.debrid.DirectDebridResolver
+ ) : ViewModelProvider.Factory {
+     @Suppress("UNCHECKED_CAST")
+     override fun <T : ViewModel> create(modelClass: Class<T>): T {
+         if (modelClass.isAssignableFrom(StreamSelectionViewModel::class.java)) {
+-            return StreamSelectionViewModel(movieRepository, addonRepository) as T
++            return StreamSelectionViewModel(movieRepository, addonRepository, directDebridResolver) as T
+         }
+         throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
+     }
+diff --git a/app/src/main/java/com/example/peak/ui/settings/SettingsScreen.kt b/app/src/main/java/com/example/peak/ui/settings/SettingsScreen.kt
+index 017c643..c0ed939 100644
+--- a/app/src/main/java/com/example/peak/ui/settings/SettingsScreen.kt
++++ b/app/src/main/java/com/example/peak/ui/settings/SettingsScreen.kt
+@@ -24,6 +24,16 @@ import androidx.compose.ui.text.font.FontWeight
+ import androidx.compose.ui.graphics.asImageBitmap
+ import androidx.tv.material3.*
+ 
++import androidx.compose.foundation.text.BasicTextField
++import androidx.compose.ui.graphics.SolidColor
++import androidx.compose.foundation.text.KeyboardOptions
++import androidx.compose.foundation.text.KeyboardActions
++import androidx.compose.ui.text.input.ImeAction
++import androidx.compose.ui.text.input.PasswordVisualTransformation
++import androidx.compose.ui.focus.FocusRequester
++import androidx.compose.ui.focus.focusRequester
++import androidx.compose.foundation.border
++
+ @OptIn(ExperimentalTvMaterial3Api::class)
+ @Composable
+ fun SettingsScreen(
+@@ -79,6 +89,16 @@ fun SettingsScreen(
+                 onDismiss = { viewModel.stopPhoneSetup() }
+             )
+         }
++
++        if (uiState.showRdApiKeyDialog) {
++            RdApiKeyDialog(
++                inputValue = uiState.rdApiKeyInput,
++                onValueChange = { viewModel.onRdApiKeyInputChanged(it) },
++                onSave = { viewModel.saveRdApiKey() },
++                onClear = { viewModel.clearRdApiKey() },
++                onDismiss = { viewModel.closeRdApiKeyDialog() }
++            )
++        }
+     }
+ }
+ 
+@@ -270,3 +290,130 @@ private fun PhoneSetupDialog(
+         }
+     }
+ }
++
++@OptIn(ExperimentalTvMaterial3Api::class)
++@Composable
++fun RdApiKeyDialog(
++    inputValue: String,
++    onValueChange: (String) -> Unit,
++    onSave: () -> Unit,
++    onClear: () -> Unit,
++    onDismiss: () -> Unit
++) {
++    val focusRequester = remember { FocusRequester() }
++
++    Box(
++        modifier = Modifier
++            .fillMaxSize()
++            .background(Color.Black.copy(alpha = 0.85f)),
++        contentAlignment = Alignment.Center
++    ) {
++        Surface(
++            modifier = Modifier
++                .width(440.dp)
++                .wrapContentHeight(),
++            shape = RoundedCornerShape(16.dp),
++            colors = SurfaceDefaults.colors(containerColor = Color(0xFF0A1322))
++        ) {
++            Column(
++                modifier = Modifier.padding(28.dp),
++                horizontalAlignment = Alignment.Start
++            ) {
++                Text(
++                    text = "Real-Debrid API Key",
++                    style = MaterialTheme.typography.titleLarge,
++                    color = Color.White,
++                    fontWeight = FontWeight.Bold
++                )
++
++                Spacer(modifier = Modifier.height(16.dp))
++                
++                Text(
++                    text = "Enter your API key below. Keep this private.",
++                    style = MaterialTheme.typography.bodySmall,
++                    color = Color.White.copy(alpha = 0.8f)
++                )
++
++                Spacer(modifier = Modifier.height(16.dp))
++
++                Box(
++                    modifier = Modifier
++                        .fillMaxWidth()
++                        .height(52.dp)
++                        .background(Color(0xFF142238), RoundedCornerShape(8.dp))
++                        .border(1.dp, Color(0xFF00D2FF).copy(alpha = 0.5f), RoundedCornerShape(8.dp))
++                        .padding(horizontal = 16.dp),
++                    contentAlignment = Alignment.CenterStart
++                ) {
++                    if (inputValue.isEmpty()) {
++                        Text(
++                            text = "Paste API key...",
++                            color = Color.White.copy(alpha = 0.4f),
++                            fontSize = 15.sp
++                        )
++                    }
++                    BasicTextField(
++                        value = inputValue,
++                        onValueChange = onValueChange,
++                        singleLine = true,
++                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = Color.White),
++                        cursorBrush = SolidColor(Color(0xFF00D2FF)),
++                        visualTransformation = PasswordVisualTransformation(),
++                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
++                        keyboardActions = KeyboardActions(onDone = { onSave() }),
++                        modifier = Modifier
++                            .fillMaxWidth()
++                            .focusRequester(focusRequester)
++                    )
++                }
++
++                Spacer(modifier = Modifier.height(24.dp))
++
++                Row(
++                    modifier = Modifier.fillMaxWidth(),
++                    horizontalArrangement = Arrangement.End
++                ) {
++                    Button(
++                        onClick = onClear,
++                        colors = ButtonDefaults.colors(
++                            containerColor = Color.White.copy(alpha = 0.12f),
++                            focusedContainerColor = Color.White,
++                            contentColor = Color.White,
++                            focusedContentColor = Color.Black
++                        )
++                    ) {
++                        Text("Clear", fontSize = 13.sp)
++                    }
++
++                    Spacer(modifier = Modifier.width(12.dp))
++
++                    Button(
++                        onClick = onDismiss,
++                        colors = ButtonDefaults.colors(
++                            containerColor = Color.White.copy(alpha = 0.12f),
++                            focusedContainerColor = Color.White,
++                            contentColor = Color.White,
++                            focusedContentColor = Color.Black
++                        )
++                    ) {
++                        Text("Cancel", fontSize = 13.sp)
++                    }
++
++                    Spacer(modifier = Modifier.width(12.dp))
++
++                    Button(
++                        onClick = onSave,
++                        colors = ButtonDefaults.colors(
++                            containerColor = Color(0xFF00D2FF),
++                            focusedContainerColor = Color.White,
++                            contentColor = Color(0xFF040B16),
++                            focusedContentColor = Color(0xFF040B16)
++                        )
++                    ) {
++                        Text("Save", fontSize = 13.sp, fontWeight = FontWeight.Bold)
++                    }
++                }
++            }
++        }
++    }
++}
+diff --git a/app/src/main/java/com/example/peak/ui/settings/SettingsState.kt b/app/src/main/java/com/example/peak/ui/settings/SettingsState.kt
+index 60db17a..727864a 100644
+--- a/app/src/main/java/com/example/peak/ui/settings/SettingsState.kt
++++ b/app/src/main/java/com/example/peak/ui/settings/SettingsState.kt
+@@ -6,5 +6,8 @@ data class SettingsState(
+     val phoneSetupQrBitmap: android.graphics.Bitmap? = null,
+     val phoneSetupUrl: String? = null,
+     val phoneSetupToken: String? = null,
+-    val pendingConfigChanges: String? = null
++    val pendingConfigChanges: String? = null,
++    val showRdApiKeyDialog: Boolean = false,
++    val rdApiKeyInput: String = "",
++    val isRdApiKeyConfigured: Boolean = false
+ )
+diff --git a/app/src/main/java/com/example/peak/ui/settings/SettingsViewModel.kt b/app/src/main/java/com/example/peak/ui/settings/SettingsViewModel.kt
+index 7306227..f5d82cf 100644
+--- a/app/src/main/java/com/example/peak/ui/settings/SettingsViewModel.kt
++++ b/app/src/main/java/com/example/peak/ui/settings/SettingsViewModel.kt
+@@ -39,6 +39,12 @@ class SettingsViewModel(
+                 subtitle = "Manage installed Stremio add-ons and stream providers",
+                 type = SettingsItemType.ACTION
+             ),
++            SettingsItem(
++                id = "real_debrid",
++                title = "Real-Debrid API Key",
++                subtitle = if (settingsRepository.realDebridApiKey.value.isNullOrBlank()) "Not configured" else "Configured",
++                type = SettingsItemType.ACTION
++            ),
+             SettingsItem(
+                 id = "phone_setup",
+                 title = "Remote Phone Setup",
+@@ -59,16 +65,19 @@ class SettingsViewModel(
+         viewModelScope.launch {
+             combine(
+                 settingsRepository.autoPlayEnabled,
+-                settingsRepository.debugModeEnabled
+-            ) { autoPlay, debugMode ->
+-                Pair(autoPlay, debugMode)
+-            }.collectLatest { (autoPlay, debugMode) ->
++                settingsRepository.debugModeEnabled,
++                settingsRepository.realDebridApiKey
++            ) { autoPlay, debugMode, rdKey ->
++                Triple(autoPlay, debugMode, rdKey)
++            }.collectLatest { (autoPlay, debugMode, rdKey) ->
+                 _uiState.update { currentState ->
+                     currentState.copy(
++                        isRdApiKeyConfigured = !rdKey.isNullOrBlank(),
+                         items = currentState.items.map { item ->
+                             when (item.id) {
+                                 "auto_play" -> item.copy(isEnabled = autoPlay)
+                                 "debug_mode" -> item.copy(isEnabled = debugMode)
++                                "real_debrid" -> item.copy(subtitle = if (rdKey.isNullOrBlank()) "Not configured" else "Configured")
+                                 else -> item
+                             }
+                         }
+@@ -104,9 +113,35 @@ class SettingsViewModel(
+             "phone_setup" -> {
+                 startPhoneSetup(context)
+             }
++            "real_debrid" -> {
++                _uiState.update { it.copy(showRdApiKeyDialog = true, rdApiKeyInput = settingsRepository.realDebridApiKey.value ?: "") }
++            }
++        }
++    }
++
++    fun onRdApiKeyInputChanged(newValue: String) {
++        _uiState.update { it.copy(rdApiKeyInput = newValue) }
++    }
++
++    fun saveRdApiKey() {
++        viewModelScope.launch {
++            val key = _uiState.value.rdApiKeyInput.trim()
++            settingsRepository.setRealDebridApiKey(if (key.isBlank()) null else key)
++            _uiState.update { it.copy(showRdApiKeyDialog = false) }
++        }
++    }
++
++    fun clearRdApiKey() {
++        viewModelScope.launch {
++            settingsRepository.setRealDebridApiKey(null)
++            _uiState.update { it.copy(showRdApiKeyDialog = false, rdApiKeyInput = "") }
+         }
+     }
+ 
++    fun closeRdApiKeyDialog() {
++        _uiState.update { it.copy(showRdApiKeyDialog = false) }
++    }
++
+     private fun startPhoneSetup(context: Context?) {
+         val token = java.util.UUID.randomUUID().toString().substring(0, 8)
+         configServer?.stop()

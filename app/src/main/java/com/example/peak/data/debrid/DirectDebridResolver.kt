@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import java.util.LinkedHashMap
 import kotlin.time.Duration.Companion.minutes
 
@@ -41,6 +43,8 @@ class DirectDebridResolver(
     private val inFlightResolves = mutableMapOf<ResolveKey, Deferred<String?>>()
     private val inFlightMapMutex = Mutex()
     private val resolverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val activeTorrentRefs = mutableMapOf<String, Int>()
+    private val activeTorrentsMutex = Mutex()
 
     suspend fun resolveStream(
         streamUrl: String, 
@@ -115,19 +119,17 @@ class DirectDebridResolver(
                 // 1. Add Magnet
                 val addResponse = rdApi.addMagnet(auth, streamUrl)
                 val torrentId = addResponse.id
-                var created = false
+                
+                val isFirstLocalRef = activeTorrentsMutex.withLock {
+                    val count = activeTorrentRefs.getOrDefault(torrentId, 0)
+                    activeTorrentRefs[torrentId] = count + 1
+                    count == 0
+                }
 
+                var success = false
                 try {
                     // 2. Poll until we can select files
                     var currentInfo = rdApi.getTorrentInfo(auth, torrentId)
-                    
-                    try {
-                        val addedInstant = java.time.Instant.parse(currentInfo.added)
-                        created = java.time.Duration.between(addedInstant, java.time.Instant.now()).abs().toMinutes() < 5
-                    } catch (e: Exception) {
-                        // Safe fallback: assume false so we don't accidentally delete an existing torrent
-                        created = false
-                    }
                     
                     var selectionRetries = 0
                     while (currentInfo.status == "magnet_conversion" && selectionRetries < 15) {
@@ -187,14 +189,28 @@ class DirectDebridResolver(
 
                     // 4. Unrestrict Link
                     val unrestrictResponse = rdApi.unrestrictLink(auth, rawLink)
+                    success = true
                     unrestrictResponse.download
                 } catch (e: kotlinx.coroutines.CancellationException) {
-                    // Cleanup torrent on failure if we created it
-                    try { if (created) rdApi.deleteTorrent(auth, torrentId) } catch (cleanupEx: Exception) { cleanupEx.printStackTrace() }
                     throw e
                 } catch (e: Exception) {
-                    try { if (created) rdApi.deleteTorrent(auth, torrentId) } catch (cleanupEx: Exception) { cleanupEx.printStackTrace() }
                     throw e
+                } finally {
+                    val shouldDelete = activeTorrentsMutex.withLock {
+                        val count = activeTorrentRefs.getOrDefault(torrentId, 1) - 1
+                        if (count <= 0) {
+                            activeTorrentRefs.remove(torrentId)
+                            isFirstLocalRef && !success
+                        } else {
+                            activeTorrentRefs[torrentId] = count
+                            false
+                        }
+                    }
+                    if (shouldDelete) {
+                        withContext(NonCancellable) {
+                            try { rdApi.deleteTorrent(auth, torrentId) } catch (cleanupEx: Exception) { cleanupEx.printStackTrace() }
+                        }
+                    }
                 }
             } else {
                 // Try to unrestrict normal link

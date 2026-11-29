@@ -15,14 +15,14 @@ object PlayerPlaybackNetworking {
                 val originalRequest = chain.call().request()
                 val currentRequest = chain.request()
                 
-                val originalHost = originalRequest.url.host
-                val currentHost = currentRequest.url.host
-                val originalScheme = originalRequest.url.scheme
-                val currentScheme = currentRequest.url.scheme
-                val originalPort = originalRequest.url.port
-                val currentPort = currentRequest.url.port
+                val originalUrl = originalRequest.url
+                val currentUrl = currentRequest.url
                 
-                if (originalHost != currentHost || originalScheme != currentScheme || originalPort != currentPort) {
+                val originChanged = originalUrl.scheme != currentUrl.scheme || 
+                                    originalUrl.host != currentUrl.host || 
+                                    originalUrl.port != currentUrl.port
+                
+                if (originChanged) {
                     val strippedRequest = currentRequest.newBuilder()
                         .removeHeader("Authorization")
                         .removeHeader("Cookie")
