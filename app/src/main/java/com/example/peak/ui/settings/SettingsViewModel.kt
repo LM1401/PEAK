@@ -40,6 +40,12 @@ class SettingsViewModel(
                 type = SettingsItemType.ACTION
             ),
             SettingsItem(
+                id = "real_debrid",
+                title = "Real-Debrid API Key",
+                subtitle = if (settingsRepository.realDebridApiKey.value.isNullOrBlank()) "Not configured" else "Configured",
+                type = SettingsItemType.ACTION
+            ),
+            SettingsItem(
                 id = "phone_setup",
                 title = "Remote Phone Setup",
                 subtitle = "Configure addons and settings from your mobile browser",
@@ -59,16 +65,19 @@ class SettingsViewModel(
         viewModelScope.launch {
             combine(
                 settingsRepository.autoPlayEnabled,
-                settingsRepository.debugModeEnabled
-            ) { autoPlay, debugMode ->
-                Pair(autoPlay, debugMode)
-            }.collectLatest { (autoPlay, debugMode) ->
+                settingsRepository.debugModeEnabled,
+                settingsRepository.realDebridApiKey
+            ) { autoPlay, debugMode, rdKey ->
+                Triple(autoPlay, debugMode, rdKey)
+            }.collectLatest { (autoPlay, debugMode, rdKey) ->
                 _uiState.update { currentState ->
                     currentState.copy(
+                        isRdApiKeyConfigured = !rdKey.isNullOrBlank(),
                         items = currentState.items.map { item ->
                             when (item.id) {
                                 "auto_play" -> item.copy(isEnabled = autoPlay)
                                 "debug_mode" -> item.copy(isEnabled = debugMode)
+                                "real_debrid" -> item.copy(subtitle = if (rdKey.isNullOrBlank()) "Not configured" else "Configured")
                                 else -> item
                             }
                         }
@@ -104,7 +113,33 @@ class SettingsViewModel(
             "phone_setup" -> {
                 startPhoneSetup(context)
             }
+            "real_debrid" -> {
+                _uiState.update { it.copy(showRdApiKeyDialog = true, rdApiKeyInput = settingsRepository.realDebridApiKey.value ?: "") }
+            }
         }
+    }
+
+    fun onRdApiKeyInputChanged(newValue: String) {
+        _uiState.update { it.copy(rdApiKeyInput = newValue) }
+    }
+
+    fun saveRdApiKey() {
+        viewModelScope.launch {
+            val key = _uiState.value.rdApiKeyInput.trim()
+            settingsRepository.setRealDebridApiKey(if (key.isBlank()) null else key)
+            _uiState.update { it.copy(showRdApiKeyDialog = false) }
+        }
+    }
+
+    fun clearRdApiKey() {
+        viewModelScope.launch {
+            settingsRepository.setRealDebridApiKey(null)
+            _uiState.update { it.copy(showRdApiKeyDialog = false, rdApiKeyInput = "") }
+        }
+    }
+
+    fun closeRdApiKeyDialog() {
+        _uiState.update { it.copy(showRdApiKeyDialog = false) }
     }
 
     private fun startPhoneSetup(context: Context?) {

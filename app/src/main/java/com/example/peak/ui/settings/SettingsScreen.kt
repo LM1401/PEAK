@@ -24,6 +24,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.tv.material3.*
 
+3import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.border
+
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun SettingsScreen(
@@ -77,6 +86,16 @@ fun SettingsScreen(
                 onConfirm = { viewModel.confirmConfigChanges() },
                 onReject = { viewModel.rejectConfigChanges() },
                 onDismiss = { viewModel.stopPhoneSetup() }
+            )
+        }
+
+        if (uiState.showRdApiKeyDialog) {
+            RdApiKeyDialog(
+                inputValue = uiState.rdApiKeyInput,
+                onValueChange = { viewModel.onRdApiKeyInputChanged(it) },
+                onSave = { viewModel.saveRdApiKey() },
+                onClear = { viewModel.clearRdApiKey() },
+                onDismiss = { viewModel.closeRdApiKeyDialog() }
             )
         }
     }
@@ -264,6 +283,132 @@ private fun PhoneSetupDialog(
                         )
                     ) {
                         Text("Close", fontSize = 13.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+fun RdApiKeyDialog(
+    inputValue: String,
+    onValueChange: (String) -> Unit,
+    onSave: () -> Unit,
+    onClear: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val focusRequester = remember { FocusRequester() }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.85f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            modifier = Modifier
+                .width(440.dp)
+                .wrapContentHeight(),
+            shape = RoundedCornerShape(16.dp),
+            colors = SurfaceDefaults.colors(containerColor = Color(0xFF0A1322))
+        ) {
+            Column(
+                modifier = Modifier.padding(28.dp),
+                horizontalAlignment = Alignment.Start
+            ) {
+                Text(
+                    text = "Real-Debrid API Key",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+                
+                Text(
+                    text = "Enter your API key below. Keep this private.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.8f)
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .background(Color(0xFF142238), RoundedCornerShape(8.dp))
+                        .border(1.dp, Color(0xFF00D2FF).copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 16.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    if (inputValue.isEmpty()) {
+                        Text(
+                            text = "Paste API key...",
+                            color = Color.White.copy(alpha = 0.4f),
+                            fontSize = 15.sp
+                        )
+                    }
+                    BasicTextField(
+                        value = inputValue,
+                        onValueChange = onValueChange,
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = Color.White),
+                        cursorBrush = SolidColor(Color(0xFF00D2FF)),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { onSave() }),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(focusRequester)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(24.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    Button(
+                        onClick = onClear,
+                        colors = ButtonDefaults.colors(
+                            containerColor = Color.White.copy(alpha = 0.12f),
+                            focusedContainerColor = Color.White,
+                            contentColor = Color.White,
+                            focusedContentColor = Color.Black
+                        )
+                    ) {
+                        Text("Clear", fontSize = 13.sp)
+                    }
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    Button(
+                        onClick = onDismiss,
+                        colors = ButtonDefaults.colors(
+                            containerColor = Color.White.copy(alpha = 0.12f),
+                            focusedContainerColor = Color.White,
+                            contentColor = Color.White,
+                            focusedContentColor = Color.Black
+                        )
+                    ) {
+                        Text("Cancel", fontSize = 13.sp)
+                    }
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    Button(
+                        onClick = onSave,
+                        colors = ButtonDefaults.colors(
+                            containerColor = Color(0xFF00D2FF),
+                            focusedContainerColor = Color.White,
+                            contentColor = Color(0xFF040B16),
+                            focusedContentColor = Color(0xFF040B16)
+                        )
+                    ) {
+                        Text("Save", fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }

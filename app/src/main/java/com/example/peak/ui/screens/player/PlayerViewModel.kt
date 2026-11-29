@@ -92,6 +92,8 @@ class PlayerViewModel @JvmOverloads constructor(
                                     episode = handoffEntry.episode, 
                                     fileIdx = handoffStream.fileIdx
                                 ) ?: playability.url
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
                             } catch (e: Exception) {
                                 _errorMessage.value = e.message ?: "Failed to resolve stream"
                                 _isLoading.value = false
@@ -101,11 +103,19 @@ class PlayerViewModel @JvmOverloads constructor(
                             playability.url
                         }
 
+                        val finalHeaders = if (playability.isResolvableDebrid && finalUrl != playability.url) {
+                            playability.headers.filterKeys { 
+                                !it.equals("Authorization", ignoreCase = true) && !it.equals("Cookie", ignoreCase = true) 
+                            }
+                        } else {
+                            playability.headers
+                        }
+
                         _playbackSession.value = PlaybackSession(
                             mediaId = id,
                             mediaType = type,
                             videoUrl = finalUrl,
-                            headers = playability.headers,
+                            headers = finalHeaders,
                             resumePosition = resumePos,
                             token = tokenAtStart,
                             title = playability.streamTitle ?: playability.streamName,

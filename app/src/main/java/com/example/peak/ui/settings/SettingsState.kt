@@ -6,5 +6,8 @@ data class SettingsState(
     val phoneSetupQrBitmap: android.graphics.Bitmap? = null,
     val phoneSetupUrl: String? = null,
     val phoneSetupToken: String? = null,
-    val pendingConfigChanges: String? = null
+    val pendingConfigChanges: String? = null,
+    val showRdApiKeyDialog: Boolean = false,
+    val rdApiKeyInput: String = "",
+    val isRdApiKeyConfigured: Boolean = false
 )
