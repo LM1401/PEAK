@@ -383,14 +383,7 @@ private fun StableMovieCardWrapper(
     // FIX: Local focus is the single source of truth for visual expansion
     var isLocalFocused by remember { mutableStateOf(false) }
 
-    val cardWidth by animateDpAsState(
-        targetValue = if (isLocalFocused) 320.dp else 145.dp,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessHigh
-        ),
-        label = "card_width"
-    )
+    val cardWidth = if (isLocalFocused) 320.dp else 145.dp
 
     Column(
         modifier = Modifier

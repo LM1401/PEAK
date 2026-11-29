@@ -68,19 +68,44 @@ fun HomeScreen(
     var startupFocusTarget by remember { mutableStateOf<FocusState?>(null) }
     var hasUserMovedFocus by rememberSaveable { mutableStateOf(false) }
 
-    val onVerticalMove: (String, Int) -> Unit = { targetRowId, targetIndex ->
-        hasUserMovedFocus = true
-        viewModel.onUserNavigate()
-        val targetRow = rows.find { it.id == targetRowId }
-        val targetMovie = targetRow?.movies?.getOrNull(targetIndex) ?: targetRow?.movies?.lastOrNull()
-        if (targetMovie != null) {
-            restorationTarget = FocusState(targetRowId, targetMovie.movieId, targetMovie.mediaType, targetMovie)
+    val currentRows by rememberUpdatedState(rows)
+    val currentOnMovieClick by rememberUpdatedState(onMovieClick)
+
+    val stableOnMovieFocused: (String, String, com.example.peak.domain.model.MediaType) -> Unit = remember(viewModel) {
+        { rowId, movieId, mediaType ->
+            viewModel.onMovieFocused(rowId, movieId, mediaType)
         }
     }
 
-    val onHorizontalNavigate: () -> Unit = {
-        hasUserMovedFocus = true
-        viewModel.onUserNavigate()
+    val stableOnMovieSelected: (Movie) -> Unit = remember(viewModel) {
+        { movie ->
+            viewModel.onMovieSelected(movie)
+        }
+    }
+
+    val stableOnMovieClick: (Movie) -> Unit = remember {
+        { movie ->
+            currentOnMovieClick(movie)
+        }
+    }
+
+    val stableOnVerticalMove: (String, Int) -> Unit = remember(viewModel) {
+        { targetRowId, targetIndex ->
+            hasUserMovedFocus = true
+            viewModel.onUserNavigate()
+            val targetRow = currentRows.find { it.id == targetRowId }
+            val targetMovie = targetRow?.movies?.getOrNull(targetIndex) ?: targetRow?.movies?.lastOrNull()
+            if (targetMovie != null) {
+                restorationTarget = FocusState(targetRowId, targetMovie.movieId, targetMovie.mediaType, targetMovie)
+            }
+        }
+    }
+
+    val stableOnHorizontalNavigate: () -> Unit = remember(viewModel) {
+        {
+            hasUserMovedFocus = true
+            viewModel.onUserNavigate()
+        }
     }
 
     DisposableEffect(lifecycleOwner) {
@@ -143,20 +168,23 @@ fun HomeScreen(
         }
     }
 
-    val currentFocusState by focusStateFlow.collectAsState()
-    val enrichedPreviews by viewModel.enrichedPreviews.collectAsState()
-    val focusedMovie = remember(currentFocusState, enrichedPreviews) {
-        val focusMovie = currentFocusState?.movie
-        if (focusMovie != null) {
-            val key = "${focusMovie.mediaType.name}_${focusMovie.movieId}"
-            enrichedPreviews[key] ?: focusMovie
-        } else null
+    val enrichedPreviewsFlow = viewModel.enrichedPreviews
+    val focusedMovieProvider: @Composable () -> Movie? = {
+        val currentFocusState by focusStateFlow.collectAsState()
+        val enrichedPreviews by enrichedPreviewsFlow.collectAsState()
+        remember(currentFocusState, enrichedPreviews) {
+            val focusMovie = currentFocusState?.movie
+            if (focusMovie != null) {
+                val key = "${focusMovie.mediaType.name}_${focusMovie.movieId}"
+                enrichedPreviews[key] ?: focusMovie
+            } else null
+        }
     }
 
     HomeBaseLayout(
         selectedSidebarItem = SidebarItemType.HOME,
         onSidebarItemSelected = onSidebarItemSelected,
-        focusedMovieProvider = { focusedMovie },
+        focusedMovieProvider = focusedMovieProvider,
         showLoadingOverlay = loading && rows.isEmpty(),
         navFocusRequester = navFocusRequester,
         contentFocusRequester = contentFocusRequester
@@ -194,11 +222,9 @@ fun HomeScreen(
                         MovieRow(
                             row = row,
                             focusStateFlow = focusStateFlow,
-                            onMovieFocused = { rowId, movieId, mediaType -> 
-                                viewModel.onMovieFocused(rowId, movieId, mediaType) 
-                            },
-                            onMovieSelected = viewModel::onMovieSelected,
-                            onMovieClick = onMovieClick,
+                            onMovieFocused = stableOnMovieFocused,
+                            onMovieSelected = stableOnMovieSelected,
+                            onMovieClick = stableOnMovieClick,
                             progressMap = if (row.id == "continue_watching") continueWatchingProgress else null,
                             focusManager = focusManager,
                             restorationMovieId = (restorationTarget ?: startupFocusTarget)?.let { 
@@ -211,8 +237,8 @@ fun HomeScreen(
                                 restorationTarget = null 
                                 startupFocusTarget = null
                             },
-                            onVerticalMove = onVerticalMove,
-                            onHorizontalNavigate = onHorizontalNavigate,
+                            onVerticalMove = stableOnVerticalMove,
+                            onHorizontalNavigate = stableOnHorizontalNavigate,
                             prevRowId = rows.getOrNull(index - 1)?.id,
                             prevRowSize = rows.getOrNull(index - 1)?.movies?.size ?: 0,
                             nextRowId = rows.getOrNull(index + 1)?.id,
