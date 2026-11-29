@@ -192,6 +192,12 @@ fun MovieRow(
                     val windowSize = 5
                     val endIndex = (index + windowSize).coerceAtMost(movies.size)
                     val moviesToWarm = movies.subList(index, endIndex)
+
+                    val prefetchWindowSize = 3
+                    val prefetchEndIndex = (index + prefetchWindowSize).coerceAtMost(movies.size)
+                    val moviesToPrefetch = movies.subList(index, prefetchEndIndex)
+
+                    repository.prefetchMetadata(moviesToPrefetch)
                     ImageWarmingManager.warm(context, imageLoader, moviesToWarm, warmBackdrops = false)
                 }
             }

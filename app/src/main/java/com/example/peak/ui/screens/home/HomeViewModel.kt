@@ -122,7 +122,9 @@ class HomeViewModel(
 
             if (firstMovie != null) {
                 val potentialFocus = FocusState(firstRealRow.id, firstMovie.movieId, firstMovie.mediaType, firstMovie)
-                
+                val initialLookahead = firstRealRow.movies.take(3)
+                repository.prefetchMetadata(initialLookahead)
+
                 if (_focusState.value == null) {
                     // Initial establishment
                     _focusState.value = potentialFocus
@@ -320,7 +322,7 @@ class HomeViewModel(
         if (!activeMovie.isFullyEnriched) {
             focusDebounceJob?.cancel()
             focusDebounceJob = viewModelScope.launch {
-                delay(600L)
+                delay(180L)
                 repository.getMediaById(movieId, mediaType, requireFullDetails = false).onSuccess { movie ->
                     addEnrichedPreview(movie)
                     if (_focusState.value?.movieId == movieId && _focusState.value?.mediaType == mediaType && _focusState.value?.rowId == rowId) {

@@ -124,32 +124,48 @@ fun HeroSection(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(
-                                text = currentMovie.year,
-                                color = Color.White.copy(alpha = 0.65f),
-                                style = MaterialTheme.typography.labelMedium,
-                                letterSpacing = 1.2.sp
-                            )
-                            Text(
-                                text = "•",
-                                color = Color.White.copy(alpha = 0.2f)
-                            )
-                            Text(
-                                text = currentMovie.genres.split(",").firstOrNull() ?: "",
-                                color = Color.White.copy(alpha = 0.65f),
-                                style = MaterialTheme.typography.labelMedium,
-                                letterSpacing = 1.2.sp
-                            )
-                            Text(
-                                text = "•",
-                                color = Color.White.copy(alpha = 0.2f)
-                            )
-                            Text(
-                                text = currentMovie.duration,
-                                color = Color.White.copy(alpha = 0.65f),
-                                style = MaterialTheme.typography.labelMedium,
-                                letterSpacing = 1.2.sp
-                            )
+                            if (currentMovie.year.isNotBlank()) {
+                                Text(
+                                    text = currentMovie.year,
+                                    color = Color.White.copy(alpha = 0.65f),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    letterSpacing = 1.2.sp
+                                )
+                            }
+
+                            if (currentMovie.rating.isNotBlank()) {
+                                if (currentMovie.year.isNotBlank()) {
+                                    Text(text = "•", color = Color.White.copy(alpha = 0.2f))
+                                }
+                                Text(
+                                    text = "★ ${currentMovie.rating}",
+                                    color = Color.White.copy(alpha = 0.85f),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.2.sp
+                                )
+                            }
+
+                            val genre = currentMovie.genres.split(",").firstOrNull()?.trim().orEmpty()
+                            if (genre.isNotBlank()) {
+                                Text(text = "•", color = Color.White.copy(alpha = 0.2f))
+                                Text(
+                                    text = genre,
+                                    color = Color.White.copy(alpha = 0.65f),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    letterSpacing = 1.2.sp
+                                )
+                            }
+
+                            if (currentMovie.duration.isNotBlank()) {
+                                Text(text = "•", color = Color.White.copy(alpha = 0.2f))
+                                Text(
+                                    text = currentMovie.duration,
+                                    color = Color.White.copy(alpha = 0.65f),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    letterSpacing = 1.2.sp
+                                )
+                            }
                         }
 
                         // 4. CAST ROW

@@ -39,7 +39,6 @@ object ImageWarmingManager {
         movies: List<Movie>,
         warmBackdrops: Boolean = false
     ) {
-        return // Temporarily disabled for performance isolation test
         movies.forEach { movie ->
             val baseKey = "${movie.mediaType.name}_${movie.movieId}"
             val posterKey = baseKey
