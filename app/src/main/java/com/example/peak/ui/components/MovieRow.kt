@@ -197,7 +197,6 @@ fun MovieRow(
                     val windowSize = 5
                     val endIndex = (index + windowSize).coerceAtMost(movies.size)
                     val moviesToWarm = movies.subList(index, endIndex)
-                    repository.prefetchMetadata(moviesToWarm)
                     ImageWarmingManager.warm(context, imageLoader, moviesToWarm, warmBackdrops = false)
                 }
             }
@@ -240,18 +239,23 @@ fun MovieRow(
                 val targetItem = visibleItems.find { item -> item.index == index }
 
                 if (targetItem != null) {
-                    var extraWidthPx = 0f
-                    for (item in visibleItems) {
-                        if (item.index < index) {
-                            val extra = item.size - unfocusedWidthPx
-                            if (extra > 0f) {
-                                extraWidthPx += extra
+                    val viewportStart = layoutInfo.viewportStartOffset
+                    val viewportEnd = layoutInfo.viewportEndOffset
+                    val isComfortablyVisible = targetItem.offset >= viewportStart + unfocusedWidthPx && (targetItem.offset + targetItem.size) <= viewportEnd - unfocusedWidthPx
+                    if (!isComfortablyVisible) {
+                        var extraWidthPx = 0f
+                        for (item in visibleItems) {
+                            if (item.index < index) {
+                                val extra = item.size - unfocusedWidthPx
+                                if (extra > 0f) {
+                                    extraWidthPx += extra
+                                }
                             }
                         }
-                    }
-                    val deltaPx = targetItem.offset - extraWidthPx
-                    if (abs(deltaPx) > 0.5f) {
-                        listState.animateScrollBy(deltaPx)
+                        val deltaPx = targetItem.offset - extraWidthPx
+                        if (abs(deltaPx) > 5.0f) {
+                            listState.animateScrollBy(deltaPx)
+                        }
                     }
                 } else {
                     listState.scrollToItem(index, 0)
@@ -388,7 +392,7 @@ private fun StableMovieCardWrapper(
         targetValue = if (isLocalFocused) 320.dp else 145.dp,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow
+            stiffness = Spring.StiffnessHigh
         ),
         label = "card_width"
     )

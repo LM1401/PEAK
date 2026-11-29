@@ -61,7 +61,6 @@ fun HeroSection(
                         val brand = currentMovie.brand
                         if (brand != null && brand.isDisplayable) {
                             val brandText = brand.formatPresentationText()
-                            Log.d("PEAK_DIAGNOSTIC", "HeroSection: Drawing brand badge '$brandText'")
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -83,7 +82,6 @@ fun HeroSection(
                             Spacer(modifier = Modifier.height(12.dp))
                         } else if (currentMovie.productionCompany.isNotBlank()) {
                             val legacyText = formatBrandingText(currentMovie.productionCompany)
-                            Log.d("PEAK_DIAGNOSTIC", "HeroSection: Drawing legacy badge '$legacyText'")
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)

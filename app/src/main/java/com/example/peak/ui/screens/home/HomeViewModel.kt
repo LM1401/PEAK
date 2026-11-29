@@ -269,12 +269,17 @@ class HomeViewModel(
     private fun updateRowMovie(movie: Movie) {
         _apiRowsMap.update { currentMap ->
             currentMap.mapValues { (_, row) ->
-                val updatedMovies = row.movies.map { m ->
-                    if (m.movieId == movie.movieId && m.mediaType == movie.mediaType) {
-                        repository.getCachedMedia(m.movieId, m.mediaType) ?: movie
-                    } else m
+                val containsMovie = row.movies.any { it.movieId == movie.movieId && it.mediaType == movie.mediaType }
+                if (containsMovie) {
+                    val updatedMovies = row.movies.map { m ->
+                        if (m.movieId == movie.movieId && m.mediaType == movie.mediaType) {
+                            repository.getCachedMedia(m.movieId, m.mediaType) ?: movie
+                        } else m
+                    }
+                    row.copy(movies = updatedMovies)
+                } else {
+                    row
                 }
-                row.copy(movies = updatedMovies)
             }
         }
     }
@@ -284,10 +289,8 @@ class HomeViewModel(
     }
 
     fun onMovieFocused(rowId: String, movieId: String, mediaType: MediaType) {
-        Log.e("PEAK_DIAGNOSTIC", "onMovieFocused: rowId=$rowId, movieId=$movieId, mediaType=$mediaType")
         val currentFocus = _focusState.value
         if (currentFocus != null && currentFocus.movieId == movieId && currentFocus.mediaType == mediaType && currentFocus.rowId == rowId && currentFocus.movie?.isFullyEnriched == true) {
-            Log.e("PEAK_DIAGNOSTIC", "  Already focused and fully enriched. Ignoring.")
             return
         }
 
@@ -301,10 +304,8 @@ class HomeViewModel(
         if (!activeMovie.isFullyEnriched) {
             focusDebounceJob?.cancel()
             focusDebounceJob = viewModelScope.launch {
-                if (!activeMovie.isEnriched) {
-                    delay(300L)
-                }
-                repository.getMediaById(movieId, mediaType, requireFullDetails = true).onSuccess { movie ->
+                delay(600L)
+                repository.getMediaById(movieId, mediaType, requireFullDetails = false).onSuccess { movie ->
                     if (_focusState.value?.movieId == movieId && _focusState.value?.mediaType == mediaType && _focusState.value?.rowId == rowId) {
                         _focusState.value = FocusState(rowId, movieId, mediaType, movie)
                     }

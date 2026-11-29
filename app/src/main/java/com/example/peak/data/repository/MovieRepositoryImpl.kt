@@ -407,7 +407,6 @@ class MovieRepositoryImpl(
                     mediaType = type,
                     mediaId = id
                 )
-                Log.e("PEAK_DIAGNOSTIC", "Returning cached enriched movie for $id (requestedFull=$requireFullDetails, isFull=${it.isFullyEnriched})")
                 triggerAlternativeLogoDiscovery(it, cacheKey, id, type)
                 return Result.success(it)
             }
@@ -421,7 +420,6 @@ class MovieRepositoryImpl(
                         mediaType = type,
                         mediaId = id
                     )
-                    Log.e("PEAK_DIAGNOSTIC", "Returning cached enriched movie from double-check lock for $id")
                     triggerAlternativeLogoDiscovery(it, cacheKey, id, type)
                     return@withLock Result.success(it)
                 }
@@ -440,7 +438,6 @@ class MovieRepositoryImpl(
                 mediaType = type,
                 mediaId = id
             )
-            Log.e("PEAK_DIAGNOSTIC", "Fetching detail data for $id from API (requireFullDetails=$requireFullDetails)")
             val result = try {
                 SafeApiCall.execute("MovieRepository") {
                     if (type == MediaType.MOVIE) api.getMovieDetails(id, appendStr) else api.getTvDetails(id, appendStr)
@@ -475,7 +472,6 @@ class MovieRepositoryImpl(
 
             return@withLock when {
                 result.data != null -> {
-                    Log.e("PEAK_DIAGNOSTIC", "Successfully fetched detail for $id. Mapping to enriched.")
                     val newEnriched = result.data.toEnrichedMovie(type)
                     val existing = movieDetailsCache[cacheKey]
 
@@ -500,7 +496,6 @@ class MovieRepositoryImpl(
                     Result.success(movie)
                 }
                 else -> {
-                    Log.e("PEAK_DIAGNOSTIC", "Failed to fetch detail for $id: ${result.error?.message}")
                     movieDetailsCache[cacheKey]?.let { Result.success(it) }
                         ?: Result.failure(result.error ?: Exception("Media not found"))
                 }

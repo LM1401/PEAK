@@ -169,8 +169,6 @@ fun TmdbMovie.toMovie(defaultMediaType: MediaType = MediaType.MOVIE): Movie? {
  * Maps full Detail DTO to enriched Domain Model.
  */
 fun TmdbMovie.toEnrichedMovie(mediaType: MediaType): Movie {
-    Log.e("PEAK_DIAGNOSTIC", "Enriching movie ID: $id ($title/$name)")
-    Log.e("PEAK_DIAGNOSTIC", "Raw Production Companies: ${productionCompanies?.joinToString { "${it.name}(${it.id})" }}")
     val summary = toMovie(mediaType) ?: return Movie(movieId = id.toString(), mediaType = mediaType, name = "Unknown", imageUrl = "", backdropUrl = "", description = "", rating = "", year = "", videoUrl = "", isEnriched = false)
     
     val genreString = genres?.joinToString(", ") { it.name } ?: ""
@@ -218,7 +216,6 @@ fun TmdbMovie.toEnrichedMovie(mediaType: MediaType): Movie {
         releaseNotes = releaseNotes,
         mediaType = mediaType
     )
-    Log.e("PEAK_DIAGNOSTIC", "Resolved Brand for $id: '${brandIdentity?.displayName ?: "None"}'")
 
     val titleLogoUrl = selectBestTitleLogo(images?.logos)
     val logoAspectRatio = images?.logos?.find { logo ->

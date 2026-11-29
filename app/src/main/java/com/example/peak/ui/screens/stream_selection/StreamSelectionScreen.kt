@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -324,11 +325,14 @@ fun StreamItemCard(
         ?: stream.description?.takeIf { it.isNotBlank() }
         ?: stream.url ?: "Direct Media Stream"
 
+    var isFocused by remember { mutableStateOf(false) }
+
     Button(
         onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
-            .focusRequester(focusRequester),
+            .focusRequester(focusRequester)
+            .onFocusChanged { isFocused = it.isFocused },
         colors = ButtonDefaults.colors(
             containerColor = if (isSelected) Color(0xFF1E293B) else Color.White.copy(alpha = 0.08f),
             contentColor = Color.White,
@@ -375,7 +379,7 @@ fun StreamItemCard(
                 Text(
                     text = displayDesc,
                     fontSize = 12.sp,
-                    color = Color.White.copy(alpha = 0.7f),
+                    color = if (isFocused) Color.Black.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.7f),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )

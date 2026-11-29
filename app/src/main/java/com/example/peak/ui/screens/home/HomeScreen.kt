@@ -143,10 +143,13 @@ fun HomeScreen(
         }
     }
 
+    val currentFocusState by focusStateFlow.collectAsState()
+    val focusedMovie = currentFocusState?.movie
+
     HomeBaseLayout(
         selectedSidebarItem = SidebarItemType.HOME,
         onSidebarItemSelected = onSidebarItemSelected,
-        focusedMovieProvider = { focusStateFlow.collectAsState().value?.movie },
+        focusedMovieProvider = { focusedMovie },
         showLoadingOverlay = loading && rows.isEmpty(),
         navFocusRequester = navFocusRequester,
         contentFocusRequester = contentFocusRequester
