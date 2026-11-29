@@ -14,6 +14,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -191,15 +192,15 @@ class AddonRepository @JvmOverloads constructor(
      * Queries enabled, compatible add-ons concurrently to retrieve available streams for a content item.
      * Enforces explicit season and episode numbers for TV series requests. Isolates provider errors.
      */
-    suspend fun getStreams(
+    fun getStreams(
         mediaType: MediaType,
         imdbId: String,
         season: Int? = null,
         episode: Int? = null
-    ): Result<List<AddonStreamProviderResult>> = withContext(ioDispatcher) {
+    ): kotlinx.coroutines.flow.Flow<AddonStreamProviderResult> = kotlinx.coroutines.flow.channelFlow {
         val cleanImdbId = imdbId.trim()
         if (cleanImdbId.isEmpty()) {
-            return@withContext Result.failure(IllegalArgumentException("IMDb ID cannot be blank"))
+            return@channelFlow
         }
 
         val (stremioType, stremioId) = when (mediaType) {
@@ -208,9 +209,7 @@ class AddonRepository @JvmOverloads constructor(
             }
             MediaType.TV -> {
                 if (season == null || season <= 0 || episode == null || episode <= 0) {
-                    return@withContext Result.failure(
-                        IllegalArgumentException("TV series stream requests require explicit, valid season and episode numbers (> 0)")
-                    )
+                    return@channelFlow
                 }
                 "series" to "$cleanImdbId:$season:$episode"
             }
@@ -218,48 +217,45 @@ class AddonRepository @JvmOverloads constructor(
 
         val availableAddons = addons.value.filter { it.supportsStream(mediaType, cleanImdbId) }
         if (availableAddons.isEmpty()) {
-            return@withContext Result.success(emptyList())
+            return@channelFlow
         }
 
-        coroutineScope {
-            val deferreds = availableAddons.map { addon ->
-                async {
-                    runCatching {
-                        streamApiClient.fetchStreams(addon.transportUrl, stremioType, stremioId)
-                    }.fold(
-                        onSuccess = { apiResult ->
-                            apiResult.fold(
-                                onSuccess = { response ->
-                                    AddonStreamProviderResult(
-                                        addonId = addon.id,
-                                        addonName = addon.displayName,
-                                        streams = response.streams
-                                    )
-                                },
-                                onFailure = { error ->
-                                    AddonStreamProviderResult(
-                                        addonId = addon.id,
-                                        addonName = addon.displayName,
-                                        streams = emptyList(),
-                                        error = error
-                                    )
-                                }
-                            )
-                        },
-                        onFailure = { error ->
-                            AddonStreamProviderResult(
-                                addonId = addon.id,
-                                addonName = addon.displayName,
-                                streams = emptyList(),
-                                error = error
-                            )
-                        }
-                    )
-                }
+        availableAddons.forEach { addon ->
+            launch {
+                val result = runCatching {
+                    streamApiClient.fetchStreams(addon.transportUrl, stremioType, stremioId)
+                }.fold(
+                    onSuccess = { apiResult ->
+                        apiResult.fold(
+                            onSuccess = { response ->
+                                AddonStreamProviderResult(
+                                    addonId = addon.id,
+                                    addonName = addon.displayName,
+                                    streams = response.streams
+                                )
+                            },
+                            onFailure = { error ->
+                                AddonStreamProviderResult(
+                                    addonId = addon.id,
+                                    addonName = addon.displayName,
+                                    streams = emptyList(),
+                                    error = error
+                                )
+                            }
+                        )
+                    },
+                    onFailure = { error ->
+                        if (error is kotlinx.coroutines.CancellationException) throw error
+                        AddonStreamProviderResult(
+                            addonId = addon.id,
+                            addonName = addon.displayName,
+                            streams = emptyList(),
+                            error = error
+                        )
+                    }
+                )
+                send(result)
             }
-
-            val providerResults = deferreds.awaitAll()
-            Result.success(providerResults)
         }
     }
 }

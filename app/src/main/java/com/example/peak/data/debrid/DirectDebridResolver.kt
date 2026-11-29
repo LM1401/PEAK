@@ -72,28 +72,29 @@ class DirectDebridResolver(
             } else {
                 val newDeferred = resolverScope.async {
                     val resolved = try {
+                        var cacheHit: String? = null
                         if (!forceRefresh) {
                             synchronized(resolvedCache) {
                                 val cached = resolvedCache[key]
                                 if (cached != null && System.currentTimeMillis() - cached.timestamp < ttlMillis) {
-                                    return@async cached.url
+                                    cacheHit = cached.url
                                 }
                             }
                         }
-                        performResolve(streamUrl, season, episode, fileIdx)
+                        cacheHit ?: performResolve(streamUrl, season, episode, fileIdx)
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
+                    } finally {
+                        inFlightMapMutex.withLock {
+                            if (inFlightResolves[key] === this) {
+                                inFlightResolves.remove(key)
+                            }
+                        }
                     }
                     
                     if (resolved != null) {
                         synchronized(resolvedCache) {
                             resolvedCache[key] = CachedLink(resolved, System.currentTimeMillis())
-                        }
-                    }
-
-                    inFlightMapMutex.withLock {
-                        if (inFlightResolves[key] === this) {
-                            inFlightResolves.remove(key)
                         }
                     }
 
@@ -117,8 +118,13 @@ class DirectDebridResolver(
         return try {
             if (streamUrl.startsWith("magnet:", ignoreCase = true)) {
                 // Determine if we should create it
+                var lookupSucceeded = false
                 val existingTorrents = try {
-                    rdApi.getTorrents(auth)
+                    val list = rdApi.getTorrents(auth)
+                    lookupSucceeded = true
+                    list
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     emptyList()
                 }
@@ -138,7 +144,7 @@ class DirectDebridResolver(
                     activeTorrentRefs[torrentId] = count + 1
                     count == 0
                 }
-                val ownedByPeak = existingMatch == null
+                val ownedByPeak = lookupSucceeded && existingMatch == null
 
                 var success = false
                 try {

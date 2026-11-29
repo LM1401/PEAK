@@ -147,45 +147,43 @@ class StreamSelectionViewModel(
                         configHash = configHash
                     )
 
-                    val streamFlow = sessionCache.getOrCreateSession(key) { channel ->
-                        viewModelScope.launch {
-                            val streamsResult = addonRepository.getStreams(
-                                mediaType = mediaType,
-                                imdbId = resolvedImdbId,
-                                season = season,
-                                episode = episode
-                            )
-                            streamsResult.onSuccess { providerResults ->
-                                val allStreams = providerResults.flatMap { it.streams }
-                                val rankedStreams = com.example.peak.data.stream.StreamRanking.sortStreams(
-                                    allStreams,
-                                    com.example.peak.data.stream.StreamRankingPreset.BALANCED
-                                )
-                                channel.send(rankedStreams)
-                            }.onFailure {
-                                channel.send(emptyList())
-                            }
-                        }
+                    val streamFlow = sessionCache.getOrCreateSession(key, viewModelScope) {
+                        addonRepository.getStreams(
+                            mediaType = mediaType,
+                            imdbId = resolvedImdbId,
+                            season = season,
+                            episode = episode
+                        )
                     }
 
                     viewModelScope.launch {
-                        streamFlow.collect { streams ->
+                        streamFlow.collect { providerResults ->
                             if (thisToken != requestToken) return@collect
-                            // Update UI state with progressive stream results
-                            // Currently, our UI state expects providerResults. We'll wrap all streams in a single mock provider for now, 
-                            // or ideally update the UI state to handle flat ranked streams.
-                            // Since we must not change the UI screens without approval, let's format it back to providerResults
-                            val rankedProviderResult = listOf(
+                            
+                            val allStreams = providerResults.flatMap { it.streams }
+                            val rankedStreams = com.example.peak.data.stream.StreamRanking.sortStreams(
+                                allStreams,
+                                com.example.peak.data.stream.StreamRankingPreset.BALANCED
+                            )
+
+                            // Group by addon name for UI state while preserving ranks
+                            val addonGroups = rankedStreams.groupBy { stream -> 
+                                providerResults.find { res -> res.streams.contains(stream) }?.addonName ?: "Unknown Addon"
+                            }
+                            
+                            val mappedProviderResults = addonGroups.map { (addonName, streams) ->
+                                val addonId = providerResults.find { it.addonName == addonName }?.addonId ?: addonName
                                 com.example.peak.domain.model.AddonStreamProviderResult(
-                                    addonId = "ranked",
-                                    addonName = "Ranked Results",
+                                    addonId = addonId,
+                                    addonName = addonName,
                                     streams = streams
                                 )
-                            )
+                            }
+                            
                             _uiState.update {
                                 it.copy(
                                     isLoading = false,
-                                    providerResults = rankedProviderResult
+                                    providerResults = mappedProviderResults
                                 )
                             }
                         }
