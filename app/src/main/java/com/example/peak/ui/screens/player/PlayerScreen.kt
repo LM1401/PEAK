@@ -70,10 +70,20 @@ fun PlayerScreen(
         val renderersFactory = androidx.media3.exoplayer.DefaultRenderersFactory(context)
             .setExtensionRendererMode(androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             .setEnableDecoderFallback(true)
+        val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                15_000,
+                50_000,
+                2_500,
+                5_000
+            )
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
         val mediaSourceFactory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(
             com.example.peak.player.network.PlayerPlaybackNetworking.createDataSourceFactory()
         )
         ExoPlayer.Builder(context, renderersFactory)
+            .setLoadControl(loadControl)
             .setMediaSourceFactory(mediaSourceFactory)
             .build().apply {
                 trackSelectionParameters = trackSelectionParameters.buildUpon()

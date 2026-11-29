@@ -206,7 +206,7 @@ class PlayerViewModel @JvmOverloads constructor(
         lastSavedPosition = positionMs
         lastSaveTimestamp = System.currentTimeMillis()
 
-        viewModelScope.launch {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             // Re-verify session validity inside coroutine
             if (session.token != currentSessionToken) return@launch
 
