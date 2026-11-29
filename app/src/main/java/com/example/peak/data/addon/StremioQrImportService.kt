@@ -30,8 +30,9 @@ object StremioQrImportService {
                 .build()
 
             val client = com.example.peak.data.remote.retrofit.RetrofitInstance.getOkHttpClient()
-            val response = client.newCall(request).execute()
-            val body = response.body?.string() ?: return@withContext null
+            val body = client.newCall(request).execute().use { response ->
+                response.body?.string()
+            } ?: return@withContext null
 
             val json = JsonParser().parse(body).asJsonObject
             val resultObj = json.getAsJsonObject("result") ?: return@withContext null
@@ -39,9 +40,11 @@ object StremioQrImportService {
             
             if (code.isBlank()) return@withContext null
 
-            val qrUrl = "https://stremio.com/link?type=Create&code=$code"
+            val qrUrl = resultObj.get("link")?.asString?.takeIf { it.isNotBlank() } ?: "https://link.stremio.com/?code=$code"
 
             PairingCodeResult(code, qrUrl)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Failed to create pairing code", e)
             null
@@ -58,8 +61,9 @@ object StremioQrImportService {
                     .get()
                     .build()
 
-                val response = client.newCall(request).execute()
-                val body = response.body?.string()
+                val body = client.newCall(request).execute().use { response ->
+                    response.body?.string()
+                }
 
                 if (body != null) {
                     val json = JsonParser().parse(body).asJsonObject
@@ -86,6 +90,8 @@ object StremioQrImportService {
                         }
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.w(TAG, "Poll error", e)
             }
@@ -106,8 +112,9 @@ object StremioQrImportService {
                 .post(reqBody)
                 .build()
 
-            val res = client.newCall(req).execute()
-            val bodyStr = res.body?.string()
+            val bodyStr = client.newCall(req).execute().use { res ->
+                res.body?.string()
+            }
             if (bodyStr != null) {
                 val json = JsonParser().parse(bodyStr).asJsonObject
                 if (json.has("result")) {
@@ -128,6 +135,8 @@ object StremioQrImportService {
                     success = true
                 }
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Failed addon import", e)
         }
@@ -141,8 +150,9 @@ object StremioQrImportService {
                 .post(reqBody)
                 .build()
                 
-            val res = client.newCall(req).execute()
-            val bodyStr = res.body?.string()
+            val bodyStr = client.newCall(req).execute().use { res ->
+                res.body?.string()
+            }
             if (bodyStr != null) {
                 val json = JsonParser().parse(bodyStr).asJsonObject
                 if (json.has("result")) {
@@ -159,6 +169,8 @@ object StremioQrImportService {
                     }
                 }
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Failed library import", e)
         }
