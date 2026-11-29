@@ -71,7 +71,8 @@ class DirectDebridResolver(
                 existing
             } else {
                 val newDeferred = resolverScope.async {
-                    val resolved = try {
+                    var resolved: String? = null
+                    try {
                         var cacheHit: String? = null
                         if (!forceRefresh) {
                             synchronized(resolvedCache) {
@@ -81,7 +82,13 @@ class DirectDebridResolver(
                                 }
                             }
                         }
-                        cacheHit ?: performResolve(streamUrl, season, episode, fileIdx)
+                        resolved = cacheHit ?: performResolve(streamUrl, season, episode, fileIdx)
+                        
+                        if (resolved != null) {
+                            synchronized(resolvedCache) {
+                                resolvedCache[key] = CachedLink(resolved, System.currentTimeMillis())
+                            }
+                        }
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } finally {
@@ -89,12 +96,6 @@ class DirectDebridResolver(
                             if (inFlightResolves[key] === this) {
                                 inFlightResolves.remove(key)
                             }
-                        }
-                    }
-                    
-                    if (resolved != null) {
-                        synchronized(resolvedCache) {
-                            resolvedCache[key] = CachedLink(resolved, System.currentTimeMillis())
                         }
                     }
 

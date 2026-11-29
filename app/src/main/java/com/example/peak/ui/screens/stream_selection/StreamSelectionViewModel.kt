@@ -161,8 +161,19 @@ class StreamSelectionViewModel(
                             if (thisToken != requestToken) return@collect
                             
                             val allStreams = providerResults.flatMap { it.streams }
+                            
+                            val deduplicatedStreams = allStreams.distinctBy { stream ->
+                                if (!stream.url.isNullOrBlank()) {
+                                    stream.url
+                                } else if (!stream.infoHash.isNullOrBlank()) {
+                                    "${stream.infoHash}_${stream.fileIdx ?: ""}_${stream.title ?: stream.name ?: ""}_${stream.behaviorHints?.videoSize ?: 0}"
+                                } else {
+                                    "${stream.title ?: stream.name ?: ""}_${stream.behaviorHints?.videoSize ?: 0}"
+                                }
+                            }
+                            
                             val rankedStreams = com.example.peak.data.stream.StreamRanking.sortStreams(
-                                allStreams,
+                                deduplicatedStreams,
                                 com.example.peak.data.stream.StreamRankingPreset.BALANCED
                             )
 
