@@ -17,8 +17,12 @@ object PlayerPlaybackNetworking {
                 
                 val originalHost = originalRequest.url.host
                 val currentHost = currentRequest.url.host
+                val originalScheme = originalRequest.url.scheme
+                val currentScheme = currentRequest.url.scheme
+                val originalPort = originalRequest.url.port
+                val currentPort = currentRequest.url.port
                 
-                if (originalHost != currentHost) {
+                if (originalHost != currentHost || originalScheme != currentScheme || originalPort != currentPort) {
                     val strippedRequest = currentRequest.newBuilder()
                         .removeHeader("Authorization")
                         .removeHeader("Cookie")

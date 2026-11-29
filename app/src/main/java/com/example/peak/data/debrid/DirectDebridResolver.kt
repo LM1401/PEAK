@@ -25,13 +25,20 @@ class DirectDebridResolver(
         val timestamp: Long
     )
 
-    private val resolvedCache = object : LinkedHashMap<String, CachedLink>(maxCacheSize, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedLink>?): Boolean {
+    data class ResolveKey(
+        val streamUrl: String,
+        val season: Int?,
+        val episode: Int?,
+        val fileIdx: Int?
+    )
+
+    private val resolvedCache = object : LinkedHashMap<ResolveKey, CachedLink>(maxCacheSize, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<ResolveKey, CachedLink>?): Boolean {
             return size > maxCacheSize
         }
     }
 
-    private val inFlightResolves = mutableMapOf<String, Deferred<String?>>()
+    private val inFlightResolves = mutableMapOf<ResolveKey, Deferred<String?>>()
     private val inFlightMapMutex = Mutex()
     private val resolverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -43,9 +50,11 @@ class DirectDebridResolver(
         fileIdx: Int? = null
     ): String? {
         val now = System.currentTimeMillis()
+        val key = ResolveKey(streamUrl, season, episode, fileIdx)
+
         if (!forceRefresh) {
             synchronized(resolvedCache) {
-                val cached = resolvedCache[streamUrl]
+                val cached = resolvedCache[key]
                 if (cached != null && now - cached.timestamp < ttlMillis) {
                     return cached.url
                 }
@@ -53,7 +62,7 @@ class DirectDebridResolver(
         }
 
         val deferred = inFlightMapMutex.withLock {
-            val existing = inFlightResolves[streamUrl]
+            val existing = inFlightResolves[key]
             if (existing != null) {
                 existing
             } else {
@@ -61,7 +70,7 @@ class DirectDebridResolver(
                     val resolved = try {
                         if (!forceRefresh) {
                             synchronized(resolvedCache) {
-                                val cached = resolvedCache[streamUrl]
+                                val cached = resolvedCache[key]
                                 if (cached != null && System.currentTimeMillis() - cached.timestamp < ttlMillis) {
                                     return@async cached.url
                                 }
@@ -72,21 +81,21 @@ class DirectDebridResolver(
                         throw e
                     } finally {
                         inFlightMapMutex.withLock {
-                            if (inFlightResolves[streamUrl] === this) {
-                                inFlightResolves.remove(streamUrl)
+                            if (inFlightResolves[key] === this) {
+                                inFlightResolves.remove(key)
                             }
                         }
                     }
 
                     if (resolved != null) {
                         synchronized(resolvedCache) {
-                            resolvedCache[streamUrl] = CachedLink(resolved, System.currentTimeMillis())
+                            resolvedCache[key] = CachedLink(resolved, System.currentTimeMillis())
                         }
                     }
 
                     resolved
                 }
-                inFlightResolves[streamUrl] = newDeferred
+                inFlightResolves[key] = newDeferred
                 newDeferred
             }
         }
@@ -106,11 +115,20 @@ class DirectDebridResolver(
                 // 1. Add Magnet
                 val addResponse = rdApi.addMagnet(auth, streamUrl)
                 val torrentId = addResponse.id
-                val created = true
+                var created = false
 
                 try {
                     // 2. Poll until we can select files
                     var currentInfo = rdApi.getTorrentInfo(auth, torrentId)
+                    
+                    try {
+                        val addedInstant = java.time.Instant.parse(currentInfo.added)
+                        created = java.time.Duration.between(addedInstant, java.time.Instant.now()).abs().toMinutes() < 5
+                    } catch (e: Exception) {
+                        // Safe fallback: assume false so we don't accidentally delete an existing torrent
+                        created = false
+                    }
+                    
                     var selectionRetries = 0
                     while (currentInfo.status == "magnet_conversion" && selectionRetries < 15) {
                         kotlinx.coroutines.delay(2000)
@@ -150,12 +168,12 @@ class DirectDebridResolver(
                         throw Exception("Torrent failed or timed out: ${currentInfo.status}")
                     }
 
-                    val selectedFiles = currentInfo.files.filter { it.selected == 1 }
-                    val linkIndex = if (selectedFileId != null) {
-                        selectedFiles.indexOfFirst { it.id.toString() == selectedFileId }
-                    } else {
-                        0
+                    if (selectedFileId == null) {
+                        throw Exception("No video file was selected during torrent resolution")
                     }
+
+                    val selectedFiles = currentInfo.files.filter { it.selected == 1 }
+                    val linkIndex = selectedFiles.indexOfFirst { it.id.toString() == selectedFileId }
                     
                     if (linkIndex < 0) {
                         throw Exception("Selected file was not found in Real-Debrid selected-file list")
