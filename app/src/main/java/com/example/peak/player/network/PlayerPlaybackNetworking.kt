@@ -11,6 +11,25 @@ object PlayerPlaybackNetworking {
             .socketFactory(PlaybackSocketFactory())
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
+            .addNetworkInterceptor { chain ->
+                val originalRequest = chain.call().request()
+                val currentRequest = chain.request()
+                
+                val originalHost = originalRequest.url.host
+                val currentHost = currentRequest.url.host
+                
+                if (originalHost != currentHost) {
+                    val strippedRequest = currentRequest.newBuilder()
+                        .removeHeader("Authorization")
+                        .removeHeader("Cookie")
+                        .removeHeader("Referer")
+                        .removeHeader("Origin")
+                        .build()
+                    chain.proceed(strippedRequest)
+                } else {
+                    chain.proceed(currentRequest)
+                }
+            }
             .build()
     }
 

@@ -1,6 +1,9 @@
 package com.example.peak.data.debrid
 
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -30,6 +33,7 @@ class DirectDebridResolver(
 
     private val inFlightResolves = mutableMapOf<String, Deferred<String?>>()
     private val inFlightMapMutex = Mutex()
+    private val resolverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     suspend fun resolveStream(
         streamUrl: String, 
@@ -37,13 +41,13 @@ class DirectDebridResolver(
         season: Int? = null,
         episode: Int? = null,
         fileIdx: Int? = null
-    ): String? = coroutineScope {
+    ): String? {
         val now = System.currentTimeMillis()
         if (!forceRefresh) {
             synchronized(resolvedCache) {
                 val cached = resolvedCache[streamUrl]
                 if (cached != null && now - cached.timestamp < ttlMillis) {
-                    return@coroutineScope cached.url
+                    return cached.url
                 }
             }
         }
@@ -53,23 +57,24 @@ class DirectDebridResolver(
             if (existing != null) {
                 existing
             } else {
-                val newDeferred = async {
-                    if (!forceRefresh) {
-                        synchronized(resolvedCache) {
-                            val cached = resolvedCache[streamUrl]
-                            if (cached != null && now - cached.timestamp < ttlMillis) {
-                                return@async cached.url
+                val newDeferred = resolverScope.async {
+                    val resolved = try {
+                        if (!forceRefresh) {
+                            synchronized(resolvedCache) {
+                                val cached = resolvedCache[streamUrl]
+                                if (cached != null && System.currentTimeMillis() - cached.timestamp < ttlMillis) {
+                                    return@async cached.url
+                                }
                             }
                         }
-                    }
-
-                    val resolved = try {
                         performResolve(streamUrl, season, episode, fileIdx)
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } finally {
                         inFlightMapMutex.withLock {
-                            inFlightResolves.remove(streamUrl)
+                            if (inFlightResolves[streamUrl] === this) {
+                                inFlightResolves.remove(streamUrl)
+                            }
                         }
                     }
 
@@ -86,7 +91,7 @@ class DirectDebridResolver(
             }
         }
 
-        deferred.await()
+        return deferred.await()
     }
 
     private suspend fun performResolve(streamUrl: String, season: Int?, episode: Int?, fileIdx: Int?): String? {
@@ -101,7 +106,7 @@ class DirectDebridResolver(
                 // 1. Add Magnet
                 val addResponse = rdApi.addMagnet(auth, streamUrl)
                 val torrentId = addResponse.id
-                var created = true
+                val created = true
 
                 try {
                     // 2. Poll until we can select files
@@ -126,7 +131,8 @@ class DirectDebridResolver(
                         // If it was instantly downloaded (cached), try to figure out which file to grab if multiple.
                         val debridFiles = currentInfo.files.filter { it.selected == 1 }.map { f -> DebridFile(f.id.toString(), f.path, f.bytes) }
                         val selectedFile = DebridFileSelection.selectBestFile(debridFiles, season, episode, fileIdx)
-                        selectedFileId = selectedFile?.id
+                            ?: throw Exception("No suitable video file found in cached torrent")
+                        selectedFileId = selectedFile.id
                     }
 
                     // 3. Poll until downloaded (cached should be instant, but just in case)

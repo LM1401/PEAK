@@ -24,11 +24,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.tv.material3.*
 
-3import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.border
@@ -357,6 +358,7 @@ fun RdApiKeyDialog(
                         singleLine = true,
                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = Color.White),
                         cursorBrush = SolidColor(Color(0xFF00D2FF)),
+                        visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { onSave() }),
                         modifier = Modifier

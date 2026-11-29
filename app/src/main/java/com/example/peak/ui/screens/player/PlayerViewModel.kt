@@ -12,6 +12,7 @@ import com.example.peak.player.StreamPlayability
 import com.example.peak.player.classifyPlayability
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import android.net.Uri
 
 /**
  * ViewModel for managing playback state and persisting progress.
@@ -103,9 +104,15 @@ class PlayerViewModel @JvmOverloads constructor(
                             playability.url
                         }
 
-                        val finalHeaders = if (playability.isResolvableDebrid && finalUrl != playability.url) {
+                        val originalHost = Uri.parse(playability.url).host
+                        val finalHost = Uri.parse(finalUrl).host
+                        
+                        val finalHeaders = if (playability.isResolvableDebrid || (originalHost != null && finalHost != null && originalHost != finalHost)) {
                             playability.headers.filterKeys { 
-                                !it.equals("Authorization", ignoreCase = true) && !it.equals("Cookie", ignoreCase = true) 
+                                !it.equals("Authorization", ignoreCase = true) && 
+                                !it.equals("Cookie", ignoreCase = true) &&
+                                !it.equals("Referer", ignoreCase = true) &&
+                                !it.equals("Origin", ignoreCase = true)
                             }
                         } else {
                             playability.headers
