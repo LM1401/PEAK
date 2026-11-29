@@ -17,7 +17,7 @@ object StreamRanking {
     private val PATTERN_4K = Pattern.compile("(?i)(4k|2160p|uhd)")
     private val PATTERN_1080P = Pattern.compile("(?i)(1080p|fhd)")
     private val PATTERN_720P = Pattern.compile("(?i)(720p|hd)")
-    private val PATTERN_HDR_DV = Pattern.compile("(?i)(hdr|hdr10|dolby\\s?vision|dv)")
+    private val PATTERN_HDR_DV = Pattern.compile("(?i)(hdr|hdr10|dolby\\s?vision|\\bdv\\b)")
     private val PATTERN_DV = Pattern.compile("(?i)(dolby\\s?vision|\\bdv\\b)")
     private val PATTERN_HDR_FALLBACK = Pattern.compile("(?i)(hdr10\\+|hdr10|hdr|sdr)")
     private val PATTERN_REMUX = Pattern.compile("(?i)(remux)")

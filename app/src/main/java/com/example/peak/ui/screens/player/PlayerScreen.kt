@@ -61,6 +61,10 @@ fun PlayerScreen(
     val errorMessage by viewModel.errorMessage.collectAsState()
     val errorFocusRequester = remember { FocusRequester() }
 
+    var safeAudioActive by remember { mutableStateOf(false) }
+    var pcmForced by remember { mutableStateOf(false) }
+    var audioDisabled by remember { mutableStateOf(false) }
+
     // STABLE EXOPLAYER INSTANCE
     val exoPlayer = remember {
         val renderersFactory = androidx.media3.exoplayer.DefaultRenderersFactory(context)
@@ -71,15 +75,21 @@ fun PlayerScreen(
         )
         ExoPlayer.Builder(context, renderersFactory)
             .setMediaSourceFactory(mediaSourceFactory)
-            .build()
+            .build().apply {
+                trackSelectionParameters = trackSelectionParameters.buildUpon()
+                    .setMaxAudioChannelCount(2)
+                    .build()
+            }
     }
 
     // DETERMINISTIC INITIALIZATION
     LaunchedEffect(mediaId, mediaType) {
         viewModel.loadMedia(mediaId, mediaType)
         
-        // One-shot synchronization for playback session
-        val session = viewModel.playbackSession.filterNotNull().first()
+        // One-shot synchronization for playback session matching current media
+        val session = viewModel.playbackSession.filterNotNull().first { 
+            it.mediaId == mediaId && it.mediaType == mediaType 
+        }
         
         val dataSourceFactory = com.example.peak.player.network.PlayerPlaybackNetworking.createDataSourceFactory(session.headers)
         val mediaSource = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(dataSourceFactory)
@@ -105,6 +115,40 @@ fun PlayerScreen(
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                if (error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+                    error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED ||
+                    error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED) {
+                    val nextStep = com.example.peak.player.PlayerAudioFallbackPolicy.nextStep(safeAudioActive, pcmForced, audioDisabled)
+                    if (nextStep != null) {
+                        when (nextStep) {
+                            com.example.peak.player.PlayerAudioFallbackPolicy.Step.SAFE_AUDIO -> {
+                                safeAudioActive = true
+                                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                                    .setMaxAudioChannelCount(2)
+                                    .build()
+                                exoPlayer.prepare()
+                                exoPlayer.play()
+                                return
+                            }
+                            com.example.peak.player.PlayerAudioFallbackPolicy.Step.FORCE_PCM -> {
+                                pcmForced = true
+                                exoPlayer.prepare()
+                                exoPlayer.play()
+                                return
+                            }
+                            com.example.peak.player.PlayerAudioFallbackPolicy.Step.DISABLE_AUDIO -> {
+                                audioDisabled = true
+                                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                                    .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_AUDIO, true)
+                                    .build()
+                                exoPlayer.prepare()
+                                exoPlayer.play()
+                                return
+                            }
+                        }
+                    }
+                }
+
                 val reason = when (error.errorCode) {
                     PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "HTTP stream error (link may be forbidden or expired)."
                     PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> "Network connection failed during playback."

@@ -159,7 +159,7 @@ class StreamSelectionViewModel(
                         )
                     }
 
-                    viewModelScope.launch(Dispatchers.Default) {
+                    launch(Dispatchers.Default) {
                         streamFlow
                             .conflate()
                             .collect { providerResults ->
