@@ -12,6 +12,7 @@ import com.example.peak.player.StreamPlayability
 import com.example.peak.player.classifyPlayability
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import android.net.Uri
 
 /**
@@ -46,8 +47,9 @@ class PlayerViewModel @JvmOverloads constructor(
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
 
-    // SESSION MANAGEMENT
+    // SESSION & PERSISTENCE MANAGEMENT
     private var currentSessionToken = 0
+    private val saveMutex = kotlinx.coroutines.sync.Mutex()
 
     // SAVE POLICY STATE
     private var lastSavedPosition: Long = -1L
@@ -202,36 +204,41 @@ class PlayerViewModel @JvmOverloads constructor(
 
     private fun saveProgressInternal(session: PlaybackSession, positionMs: Long, durationMs: Long) {
         if (session.token != currentSessionToken) return
-        
-        lastSavedPosition = positionMs
-        lastSaveTimestamp = System.currentTimeMillis()
 
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            // Re-verify session validity inside coroutine
-            if (session.token != currentSessionToken) return@launch
+            saveMutex.withLock {
+                if (session.token != currentSessionToken) return@withLock
 
-            val items = repository.continueWatchingItems.value
-            val exists = items.any { it.movieId == session.mediaId && it.mediaType == session.mediaType }
+                val items = repository.continueWatchingItems.value
+                val exists = items.any { it.movieId == session.mediaId && it.mediaType == session.mediaType }
 
-            if (exists) {
-                repository.updatePosition(
-                    movieId = session.mediaId,
-                    mediaType = session.mediaType,
-                    positionMs = positionMs,
-                    durationMs = durationMs
-                )
-            } else {
-                // Fetch full data from movie flow to ensure we have images
-                movieRepository.getMediaById(session.mediaId, session.mediaType).onSuccess { movie ->
-                    repository.saveProgress(
-                        movieId = movie.movieId,
-                        title = movie.name,
-                        posterPath = movie.imageUrl,
-                        backdropPath = movie.backdropUrl,
+                var success = false
+                if (exists) {
+                    repository.updatePosition(
+                        movieId = session.mediaId,
                         mediaType = session.mediaType,
                         positionMs = positionMs,
                         durationMs = durationMs
                     )
+                    success = true
+                } else {
+                    movieRepository.getMediaById(session.mediaId, session.mediaType).onSuccess { movie ->
+                        repository.saveProgress(
+                            movieId = movie.movieId,
+                            title = movie.name,
+                            posterPath = movie.imageUrl,
+                            backdropPath = movie.backdropUrl,
+                            mediaType = session.mediaType,
+                            positionMs = positionMs,
+                            durationMs = durationMs
+                        )
+                        success = true
+                    }
+                }
+
+                if (success) {
+                    lastSavedPosition = positionMs
+                    lastSaveTimestamp = System.currentTimeMillis()
                 }
             }
         }
@@ -239,10 +246,9 @@ class PlayerViewModel @JvmOverloads constructor(
 
     fun markPlaybackCompleted(session: PlaybackSession) {
         if (session.token != currentSessionToken) return
-        // Invalidate current session for future saves
         currentSessionToken++
-        
-        viewModelScope.launch {
+
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             repository.clearProgress(session.mediaId, session.mediaType)
         }
     }

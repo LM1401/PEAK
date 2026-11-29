@@ -186,15 +186,15 @@ class StreamSelectionViewModel(
                                     com.example.peak.data.stream.StreamRankingPreset.BALANCED
                                 )
 
-                                val addonNameMap = deduplicated.associate { (stream, addonName, _) -> stream to addonName }
                                 val addonIdMap = deduplicated.associate { (stream, _, addonId) -> stream to addonId }
+                                val addonNameMap = deduplicated.associate { (stream, addonName, _) -> stream to addonName }
 
-                                val addonGroups = rankedStreams.groupBy { stream ->
-                                    addonNameMap[stream] ?: "Unknown Addon"
+                                val addonIdGroups = rankedStreams.groupBy { stream ->
+                                    addonIdMap[stream] ?: "unknown_addon"
                                 }
 
-                                val mappedProviderResults = addonGroups.map { (addonName, streams) ->
-                                    val addonId = addonIdMap[streams.firstOrNull()] ?: addonName
+                                val mappedProviderResults = addonIdGroups.map { (addonId, streams) ->
+                                    val addonName = addonNameMap[streams.firstOrNull()] ?: addonId
                                     com.example.peak.domain.model.AddonStreamProviderResult(
                                         addonId = addonId,
                                         addonName = addonName,

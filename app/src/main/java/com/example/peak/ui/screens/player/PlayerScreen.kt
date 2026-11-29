@@ -94,6 +94,16 @@ fun PlayerScreen(
 
     // DETERMINISTIC INITIALIZATION
     LaunchedEffect(mediaId, mediaType) {
+        // Reset audio fallback state and track selection parameters for new media
+        safeAudioActive = false
+        pcmForced = false
+        audioDisabled = false
+        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_AUDIO, false)
+            .setPreferredAudioMimeType(null)
+            .setMaxAudioChannelCount(2)
+            .build()
+
         viewModel.loadMedia(mediaId, mediaType)
         
         // One-shot synchronization for playback session matching current media
@@ -142,6 +152,10 @@ fun PlayerScreen(
                             }
                             com.example.peak.player.PlayerAudioFallbackPolicy.Step.FORCE_PCM -> {
                                 pcmForced = true
+                                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                                    .setMaxAudioChannelCount(2)
+                                    .setPreferredAudioMimeType(androidx.media3.common.MimeTypes.AUDIO_RAW)
+                                    .build()
                                 exoPlayer.prepare()
                                 exoPlayer.play()
                                 return

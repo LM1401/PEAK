@@ -10,7 +10,7 @@ object PlayerPlaybackNetworking {
             .dns(IPv4FirstDns())
             .socketFactory(PlaybackSocketFactory())
             .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(45, TimeUnit.SECONDS)
             .addNetworkInterceptor { chain ->
                 val originalRequest = chain.call().request()
                 val currentRequest = chain.request()
