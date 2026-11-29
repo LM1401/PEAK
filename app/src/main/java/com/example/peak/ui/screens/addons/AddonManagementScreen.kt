@@ -245,17 +245,9 @@ private fun AddonRowCard(
     onDelete: () -> Unit
 ) {
     Surface(
-        onClick = { onToggle(!addon.isEnabled) },
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = Color(0xFF0F1B2D),
-            focusedContainerColor = Color(0xFF1B2E4A)
-        ),
-        border = ClickableSurfaceDefaults.border(
-            focusedBorder = Border(
-                border = BorderStroke(2.dp, Color(0xFF00D2FF)),
-                shape = RoundedCornerShape(12.dp)
-            )
+        shape = RoundedCornerShape(12.dp),
+        colors = SurfaceDefaults.colors(
+            containerColor = Color(0xFF0F1B2D)
         ),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -323,6 +315,25 @@ private fun AddonRowCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                // Dedicated Focusable Toggle Button
+                Button(
+                    onClick = { onToggle(!addon.isEnabled) },
+                    colors = ButtonDefaults.colors(
+                        containerColor = if (addon.isEnabled) Color(0xFF00D2FF).copy(alpha = 0.2f) else Color.White.copy(alpha = 0.08f),
+                        focusedContainerColor = if (addon.isEnabled) Color(0xFF00D2FF) else Color.White,
+                        contentColor = if (addon.isEnabled) Color(0xFF00D2FF) else Color.White.copy(alpha = 0.6f),
+                        focusedContentColor = Color(0xFF040B16)
+                    ),
+                    shape = ButtonDefaults.shape(RoundedCornerShape(8.dp)),
+                    modifier = Modifier.height(36.dp)
+                ) {
+                    Text(
+                        text = if (addon.isEnabled) "Enabled" else "Disabled",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
                 if (addon.manifest == null) {
                     Button(
                         onClick = onRetry,
@@ -343,12 +354,21 @@ private fun AddonRowCard(
                     }
                 }
 
-                IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
+                Button(
+                    onClick = onDelete,
+                    colors = ButtonDefaults.colors(
+                        containerColor = Color.White.copy(alpha = 0.08f),
+                        focusedContainerColor = Color(0xFFFF4D4D),
+                        contentColor = Color.White.copy(alpha = 0.7f),
+                        focusedContentColor = Color.White
+                    ),
+                    shape = ButtonDefaults.shape(RoundedCornerShape(8.dp)),
+                    modifier = Modifier.height(36.dp)
+                ) {
                     Icon(
                         imageVector = Icons.Default.Delete,
                         contentDescription = "Remove add-on",
-                        tint = Color.White.copy(alpha = 0.7f),
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(16.dp)
                     )
                 }
             }

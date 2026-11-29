@@ -81,6 +81,8 @@ class AddonApiClient(
 
                 return@withContext Result.success(safeManifest)
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e("ADDON_API_CLIENT", "Failed to fetch manifest from $normalizedUrl", e)
             return@withContext Result.failure(e)
@@ -104,9 +106,13 @@ class AddonResourceDeserializer : JsonDeserializer<AddonResource> {
             AddonResource(name = json.asString)
         } else if (json.isJsonObject) {
             val obj = json.asJsonObject
-            val name = obj.get("name")?.asString ?: ""
-            val types = obj.getAsJsonArray("types")?.mapNotNull { it.asString } ?: emptyList()
-            val idPrefixes = obj.getAsJsonArray("idPrefixes")?.mapNotNull { it.asString } ?: emptyList()
+            val name = obj.get("name")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString ?: ""
+            val types = obj.getAsJsonArray("types")?.mapNotNull { 
+                if (it.isJsonPrimitive && it.asJsonPrimitive.isString) it.asString else null 
+            } ?: emptyList()
+            val idPrefixes = obj.getAsJsonArray("idPrefixes")?.mapNotNull { 
+                if (it.isJsonPrimitive && it.asJsonPrimitive.isString) it.asString else null 
+            } ?: emptyList()
             AddonResource(name = name, types = types, idPrefixes = idPrefixes)
         } else {
             AddonResource(name = "")

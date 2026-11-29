@@ -93,29 +93,38 @@ class AddonRepository @JvmOverloads constructor(
         return Result.success(updated)
     }
 
-    suspend fun fetchAndInstallManifest(id: String, apiClient: com.example.peak.data.addon.AddonApiClient): Result<AddonManifest> = mutex.withLock {
-        val current = _addons.value.toMutableList()
-        val index = current.indexOfFirst { it.id == id }
-        if (index == -1) {
-            return Result.failure(IllegalArgumentException("Add-on not found"))
-        }
+    fun findAddonByUrl(url: String): Addon? {
+        val normalized = AddonStorage.normalizeAddonUrl(url)
+        return _addons.value.find { AddonStorage.normalizeAddonUrl(it.transportUrl) == normalized }
+    }
 
-        val target = current[index]
-        val fetchResult = apiClient.fetchManifest(target.transportUrl)
+    suspend fun fetchAndInstallManifest(id: String, apiClient: com.example.peak.data.addon.AddonApiClient): Result<AddonManifest> {
+        val transportUrl = mutex.withLock {
+            _addons.value.find { it.id == id }?.transportUrl
+        } ?: return Result.failure(IllegalArgumentException("Add-on not found"))
+
+        val fetchResult = apiClient.fetchManifest(transportUrl)
 
         fetchResult.onSuccess { manifest ->
-            val updated = target.copy(
-                manifestId = manifest.id,
-                name = manifest.name,
-                description = manifest.description ?: target.description,
-                version = manifest.version,
-                manifest = manifest
-            )
-            current[index] = updated
-            withContext(ioDispatcher) {
-                storage.saveAllAddons(current)
+            mutex.withLock {
+                val current = _addons.value.toMutableList()
+                val index = current.indexOfFirst { it.id == id }
+                if (index != -1) {
+                    val target = current[index]
+                    val updated = target.copy(
+                        manifestId = manifest.id,
+                        name = manifest.name,
+                        description = manifest.description ?: target.description,
+                        version = manifest.version,
+                        manifest = manifest
+                    )
+                    current[index] = updated
+                    withContext(ioDispatcher) {
+                        storage.saveAllAddons(current)
+                    }
+                    _addons.value = current
+                }
             }
-            _addons.value = current
         }
 
         return fetchResult

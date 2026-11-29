@@ -3,11 +3,17 @@ package com.example.peak.data.addon
 import android.content.Context
 import android.util.Log
 import com.example.peak.PeakDependencyProvider
+import com.example.peak.data.repository.AddonRepository
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
@@ -100,9 +106,19 @@ object StremioQrImportService {
         null
     }
 
-    suspend fun importStremioData(addonRepo: com.example.peak.data.repository.AddonRepository, authKey: String, onProgress: (String) -> Unit): Boolean = withContext(Dispatchers.IO) {
+    suspend fun importStremioData(
+        addonRepo: AddonRepository,
+        authKey: String,
+        apiClient: AddonApiClient = AddonApiClient(),
+        onProgress: (String) -> Unit
+    ): Boolean = withContext(Dispatchers.IO) {
         val client = com.example.peak.data.remote.retrofit.RetrofitInstance.getOkHttpClient()
-        var success = false
+        var importedCount = 0
+        var alreadyInstalledCount = 0
+        var localSkippedCount = 0
+        var manifestFailures = 0
+
+        val queuedAddonIds = mutableListOf<String>()
 
         try {
             onProgress("Fetching Addons...")
@@ -120,19 +136,61 @@ object StremioQrImportService {
                 if (json.has("result")) {
                     val resultObj = json.getAsJsonObject("result")
                     val addonsArray = resultObj.getAsJsonArray("addons")
-                    val urls = mutableListOf<String>()
+                    val rawUrls = mutableListOf<String>()
                     for (i in 0 until addonsArray.size()) {
                         val url = addonsArray.get(i).asJsonObject.get("transportUrl")?.asString
                         if (url != null) {
-                            urls.add(url)
+                            rawUrls.add(url)
                         }
                     }
 
-                    urls.forEach { url ->
-                        addonRepo.addAddon(url)
+                    val normalizedUrls = rawUrls.map { AddonStorage.normalizeAddonUrl(it) }
+                        .filter { it.isNotBlank() }
+                        .distinct()
+
+                    for (url in normalizedUrls) {
+                        val lower = url.lowercase()
+                        if (lower.contains("localhost") || lower.contains("127.0.0.1") || lower.contains("::1")) {
+                            localSkippedCount++
+                            continue
+                        }
+
+                        val existing = addonRepo.findAddonByUrl(url)
+                        if (existing != null) {
+                            if (existing.manifest != null) {
+                                alreadyInstalledCount++
+                            } else {
+                                queuedAddonIds.add(existing.id)
+                            }
+                        } else {
+                            val addResult = addonRepo.addAddon(url)
+                            addResult.onSuccess { newAddon ->
+                                importedCount++
+                                queuedAddonIds.add(newAddon.id)
+                            }.onFailure {
+                                Log.w(TAG, "Failed to add addon URL $url")
+                            }
+                        }
                     }
-                    onProgress("Imported ${urls.size} addons")
-                    success = true
+
+                    if (queuedAddonIds.isNotEmpty()) {
+                        onProgress("Fetching manifests for ${queuedAddonIds.size} addons...")
+                        val semaphore = Semaphore(4)
+                        coroutineScope {
+                            queuedAddonIds.map { id ->
+                                async {
+                                    semaphore.withPermit {
+                                        val res = addonRepo.fetchAndInstallManifest(id, apiClient)
+                                        if (res.isFailure) {
+                                            manifestFailures++
+                                        }
+                                    }
+                                }
+                            }.awaitAll()
+                        }
+                    }
+
+                    onProgress("Addons: $importedCount new, $alreadyInstalledCount existing, $localSkippedCount local skipped")
                 }
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -159,13 +217,11 @@ object StremioQrImportService {
                     val resultElement = json.get("result")
                     if (resultElement.isJsonArray) {
                         val resultArr = resultElement.asJsonArray
-                        // Note: Would map IMDb IDs to TMDB IDs via TmdbApi here
-                        onProgress("Found ${resultArr.size()} library items")
+                        onProgress("Import complete: $importedCount new, $alreadyInstalledCount existing. Library: ${resultArr.size()} items.")
                     } else if (resultElement.isJsonObject) {
-                        val resultObj = resultElement.asJsonObject
-                        onProgress("Found library items (object format)")
+                        onProgress("Import complete: $importedCount new, $alreadyInstalledCount existing.")
                     } else {
-                        onProgress("Unexpected library items format")
+                        onProgress("Import complete: $importedCount new, $alreadyInstalledCount existing.")
                     }
                 }
             }
@@ -175,6 +231,6 @@ object StremioQrImportService {
             Log.e(TAG, "Failed library import", e)
         }
 
-        return@withContext success
+        return@withContext true
     }
 }
