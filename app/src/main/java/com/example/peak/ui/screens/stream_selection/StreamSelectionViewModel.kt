@@ -7,12 +7,15 @@ import com.example.peak.data.repository.AddonRepository
 import com.example.peak.domain.model.AddonStream
 import com.example.peak.domain.model.MediaType
 import com.example.peak.domain.repository.MovieRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * ViewModel managing stream discovery, IMDb resolution, provider error isolation,
@@ -156,48 +159,60 @@ class StreamSelectionViewModel(
                         )
                     }
 
-                    viewModelScope.launch {
-                        streamFlow.collect { providerResults ->
-                            if (thisToken != requestToken) return@collect
-                            
-                            val allStreams = providerResults.flatMap { it.streams }
-                            
-                            val deduplicatedStreams = allStreams.distinctBy { stream ->
-                                if (!stream.url.isNullOrBlank()) {
-                                    stream.url
-                                } else if (!stream.infoHash.isNullOrBlank()) {
-                                    "${stream.infoHash}_${stream.fileIdx ?: ""}_${stream.title ?: stream.name ?: ""}_${stream.behaviorHints?.videoSize ?: 0}"
-                                } else {
-                                    "${stream.title ?: stream.name ?: ""}_${stream.behaviorHints?.videoSize ?: 0}"
+                    viewModelScope.launch(Dispatchers.Default) {
+                        streamFlow
+                            .conflate()
+                            .collect { providerResults ->
+                                if (thisToken != requestToken) return@collect
+                                
+                                val streamWithProvider = providerResults.flatMap { res ->
+                                    res.streams.map { stream ->
+                                        Triple(stream, res.addonName, res.addonId)
+                                    }
+                                }
+
+                                val deduplicated = streamWithProvider.distinctBy { (stream, _, _) ->
+                                    if (!stream.url.isNullOrBlank()) {
+                                        stream.url
+                                    } else if (!stream.infoHash.isNullOrBlank()) {
+                                        "${stream.infoHash}_${stream.fileIdx ?: ""}_${stream.title ?: stream.name ?: ""}_${stream.behaviorHints?.videoSize ?: 0}"
+                                    } else {
+                                        "${stream.title ?: stream.name ?: ""}_${stream.behaviorHints?.videoSize ?: 0}"
+                                    }
+                                }
+
+                                val rankedStreams = com.example.peak.data.stream.StreamRanking.sortStreams(
+                                    deduplicated.map { it.first },
+                                    com.example.peak.data.stream.StreamRankingPreset.BALANCED
+                                )
+
+                                val addonNameMap = deduplicated.associate { (stream, addonName, _) -> stream to addonName }
+                                val addonIdMap = deduplicated.associate { (stream, _, addonId) -> stream to addonId }
+
+                                val addonGroups = rankedStreams.groupBy { stream ->
+                                    addonNameMap[stream] ?: "Unknown Addon"
+                                }
+
+                                val mappedProviderResults = addonGroups.map { (addonName, streams) ->
+                                    val addonId = addonIdMap[streams.firstOrNull()] ?: addonName
+                                    com.example.peak.domain.model.AddonStreamProviderResult(
+                                        addonId = addonId,
+                                        addonName = addonName,
+                                        streams = streams
+                                    )
+                                }
+
+                                withContext(Dispatchers.Main) {
+                                    if (thisToken == requestToken) {
+                                        _uiState.update {
+                                            it.copy(
+                                                isLoading = false,
+                                                providerResults = mappedProviderResults
+                                            )
+                                        }
+                                    }
                                 }
                             }
-                            
-                            val rankedStreams = com.example.peak.data.stream.StreamRanking.sortStreams(
-                                deduplicatedStreams,
-                                com.example.peak.data.stream.StreamRankingPreset.BALANCED
-                            )
-
-                            // Group by addon name for UI state while preserving ranks
-                            val addonGroups = rankedStreams.groupBy { stream -> 
-                                providerResults.find { res -> res.streams.contains(stream) }?.addonName ?: "Unknown Addon"
-                            }
-                            
-                            val mappedProviderResults = addonGroups.map { (addonName, streams) ->
-                                val addonId = providerResults.find { it.addonName == addonName }?.addonId ?: addonName
-                                com.example.peak.domain.model.AddonStreamProviderResult(
-                                    addonId = addonId,
-                                    addonName = addonName,
-                                    streams = streams
-                                )
-                            }
-                            
-                            _uiState.update {
-                                it.copy(
-                                    isLoading = false,
-                                    providerResults = mappedProviderResults
-                                )
-                            }
-                        }
                     }
                 },
                 onFailure = { error ->

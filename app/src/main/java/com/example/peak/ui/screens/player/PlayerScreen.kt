@@ -63,10 +63,13 @@ fun PlayerScreen(
 
     // STABLE EXOPLAYER INSTANCE
     val exoPlayer = remember {
+        val renderersFactory = androidx.media3.exoplayer.DefaultRenderersFactory(context)
+            .setExtensionRendererMode(androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+            .setEnableDecoderFallback(true)
         val mediaSourceFactory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(
             com.example.peak.player.network.PlayerPlaybackNetworking.createDataSourceFactory()
         )
-        ExoPlayer.Builder(context)
+        ExoPlayer.Builder(context, renderersFactory)
             .setMediaSourceFactory(mediaSourceFactory)
             .build()
     }

@@ -80,7 +80,8 @@ dependencies {
     implementation(libs.media3.session)
     implementation(libs.media3.ui)
     implementation(libs.media3.common)
-    
+    implementation(files("libs/lib-decoder-ffmpeg-release.aar"))
+
     // Retrofit & Gson
     implementation(libs.retrofit.core)
     implementation(libs.retrofit.converter.gson)

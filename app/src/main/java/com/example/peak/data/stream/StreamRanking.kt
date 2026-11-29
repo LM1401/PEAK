@@ -12,27 +12,52 @@ enum class StreamRankingPreset {
 
 object StreamRanking {
 
+    // Precompiled regex patterns to avoid recompiling on every stream comparison
+    private val PATTERN_CACHED = Pattern.compile("(?i)(\\[rd\\+\\]|⚡|\\bcached\\b|\\[cached\\])")
+    private val PATTERN_4K = Pattern.compile("(?i)(4k|2160p|uhd)")
+    private val PATTERN_1080P = Pattern.compile("(?i)(1080p|fhd)")
+    private val PATTERN_720P = Pattern.compile("(?i)(720p|hd)")
+    private val PATTERN_HDR_DV = Pattern.compile("(?i)(hdr|hdr10|dolby\\s?vision|dv)")
+    private val PATTERN_DV = Pattern.compile("(?i)(dolby\\s?vision|\\bdv\\b)")
+    private val PATTERN_HDR_FALLBACK = Pattern.compile("(?i)(hdr10\\+|hdr10|hdr|sdr)")
+    private val PATTERN_REMUX = Pattern.compile("(?i)(remux)")
+    private val PATTERN_HEVC = Pattern.compile("(?i)(hevc|h\\.?265|x\\.?265)")
+    private val PATTERN_AVC = Pattern.compile("(?i)(avc|h\\.?264|x\\.?264)")
+    private val PATTERN_AV1 = Pattern.compile("(?i)(av1|av01)")
+    private val PATTERN_10BIT_HDR = Pattern.compile("(?i)(10bit|10-bit|hdr|hdr10|hdr10\\+)")
+
+    private data class RankedStream(
+        val stream: AddonStream,
+        val score: Int,
+        val parsedSize: Long
+    )
+
     fun sortStreams(
         streams: List<AddonStream>,
         preset: StreamRankingPreset,
         capabilities: DeviceCapabilities = DeviceCapabilities.instance
     ): List<AddonStream> {
-        return streams.sortedWith { s1, s2 ->
-            val score1 = scoreStream(s1, preset, capabilities)
-            val score2 = scoreStream(s2, preset, capabilities)
+        if (streams.isEmpty()) return emptyList()
 
-            if (score1 != score2) {
-                score2.compareTo(score1) // Descending
+        // Precompute score and parsed size ONCE per stream before sorting
+        val rankedList = streams.map { stream ->
+            RankedStream(
+                stream = stream,
+                score = scoreStream(stream, preset, capabilities),
+                parsedSize = stream.parsedSize() ?: 0L
+            )
+        }
+
+        return rankedList.sortedWith { r1, r2 ->
+            if (r1.score != r2.score) {
+                r2.score.compareTo(r1.score) // Descending score
             } else {
-                val size1 = s1.parsedSize() ?: 0L
-                val size2 = s2.parsedSize() ?: 0L
-                
                 when (preset) {
-                    StreamRankingPreset.SMALLER_FILES -> size1.compareTo(size2) // Ascending size
-                    else -> size2.compareTo(size1) // Descending size
+                    StreamRankingPreset.SMALLER_FILES -> r1.parsedSize.compareTo(r2.parsedSize) // Ascending size
+                    else -> r2.parsedSize.compareTo(r1.parsedSize) // Descending size
                 }
             }
-        }
+        }.map { it.stream }
     }
 
     private fun scoreStream(
@@ -44,24 +69,24 @@ object StreamRanking {
         var score = 0
 
         // 1. Cached [RD+] priority boost
-        if (isCachedDebrid(titleText)) {
+        if (PATTERN_CACHED.matcher(titleText).find()) {
             score += 10000
         }
 
         // 2. Base Quality / Resolution score
-        val is4k = is4k(titleText)
-        val is1080p = is1080p(titleText)
-        val is720p = is720p(titleText)
-        
-        val isHdrOrDv = isHdrOrDv(titleText)
-        val isDolbyVision = isDolbyVision(titleText)
-        val isHdrFallback = isHdrFallback(titleText)
-        val isRemux = isRemux(titleText)
+        val is4k = PATTERN_4K.matcher(titleText).find()
+        val is1080p = PATTERN_1080P.matcher(titleText).find()
+        val is720p = PATTERN_720P.matcher(titleText).find()
 
-        val isHevc = isHevc(titleText)
-        val isAvc = isAvc(titleText)
-        val isAv1 = isAv1(titleText)
-        val is10BitOrHdr = is10BitOrHdr(titleText)
+        val isHdrOrDv = PATTERN_HDR_DV.matcher(titleText).find()
+        val isDolbyVision = PATTERN_DV.matcher(titleText).find()
+        val isHdrFallback = PATTERN_HDR_FALLBACK.matcher(titleText).find()
+        val isRemux = PATTERN_REMUX.matcher(titleText).find()
+
+        val isHevc = PATTERN_HEVC.matcher(titleText).find()
+        val isAvc = PATTERN_AVC.matcher(titleText).find()
+        val isAv1 = PATTERN_AV1.matcher(titleText).find()
+        val is10BitOrHdr = PATTERN_10BIT_HDR.matcher(titleText).find()
 
         when (preset) {
             StreamRankingPreset.BEST_QUALITY -> {
@@ -128,65 +153,5 @@ object StreamRanking {
     private fun AddonStream.parsedSize(): Long? {
         val titleText = this.title ?: this.name ?: return null
         return StreamTextSizeParser.parseSize(titleText)
-    }
-
-    private fun isCachedDebrid(text: String): Boolean {
-        val regex = Pattern.compile("(?i)(\\[rd\\+\\]|⚡|\\bcached\\b|\\[cached\\])")
-        return regex.matcher(text).find()
-    }
-
-    private fun is4k(text: String): Boolean {
-        val regex = Pattern.compile("(?i)(4k|2160p|uhd)")
-        return regex.matcher(text).find()
-    }
-
-    private fun is1080p(text: String): Boolean {
-        val regex = Pattern.compile("(?i)(1080p|fhd)")
-        return regex.matcher(text).find()
-    }
-
-    private fun is720p(text: String): Boolean {
-        val regex = Pattern.compile("(?i)(720p|hd)")
-        return regex.matcher(text).find()
-    }
-
-    private fun isHdrOrDv(text: String): Boolean {
-        val regex = Pattern.compile("(?i)(hdr|hdr10|dolby\\s?vision|dv)")
-        return regex.matcher(text).find()
-    }
-
-    private fun isDolbyVision(text: String): Boolean {
-        val regex = Pattern.compile("(?i)(dolby\\s?vision|\\bdv\\b)")
-        return regex.matcher(text).find()
-    }
-
-    private fun isHdrFallback(text: String): Boolean {
-        val regex = Pattern.compile("(?i)(hdr10\\+|hdr10|hdr|sdr)")
-        return regex.matcher(text).find()
-    }
-
-    private fun isRemux(text: String): Boolean {
-        val regex = Pattern.compile("(?i)(remux)")
-        return regex.matcher(text).find()
-    }
-
-    private fun isHevc(text: String): Boolean {
-        val regex = Pattern.compile("(?i)(hevc|h\\.?265|x\\.?265)")
-        return regex.matcher(text).find()
-    }
-
-    private fun isAvc(text: String): Boolean {
-        val regex = Pattern.compile("(?i)(avc|h\\.?264|x\\.?264)")
-        return regex.matcher(text).find()
-    }
-
-    private fun isAv1(text: String): Boolean {
-        val regex = Pattern.compile("(?i)(av1|av01)")
-        return regex.matcher(text).find()
-    }
-
-    private fun is10BitOrHdr(text: String): Boolean {
-        val regex = Pattern.compile("(?i)(10bit|10-bit|hdr|hdr10|hdr10\\+)")
-        return regex.matcher(text).find()
     }
 }
