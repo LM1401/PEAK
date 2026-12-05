@@ -149,7 +149,7 @@ fun MovieRow(
 
     fun getRequester(index: Int, movie: Movie): FocusRequester {
         return focusRegistry?.getCardRequester(row.id, index)
-            ?: localFocusRequesters.getOrPut("${movie.mediaType.name}_${movie.movieId}") { FocusRequester() }
+            ?: localFocusRequesters.getOrPut(movie.stableKey) { FocusRequester() }
     }
 
     // PRECISION RESTORATION: Explicitly targets the card FocusRequester after materialization
@@ -185,9 +185,13 @@ fun MovieRow(
     LaunchedEffect(isNearViewport, row.id) {
         if (!isNearViewport) return@LaunchedEffect
 
-        snapshotFlow { Pair(listState.firstVisibleItemIndex, currentMovies) }
+        var prevIndex = -1
+        snapshotFlow { listState.firstVisibleItemIndex }
             .distinctUntilChanged()
-            .collectLatest { (index, movies) ->
+            .collectLatest { index ->
+                if (index == prevIndex) return@collectLatest
+                prevIndex = index
+                val movies = currentMovies
                 if (movies.isNotEmpty()) {
                     val windowSize = 5
                     val endIndex = (index + windowSize).coerceAtMost(movies.size)
@@ -268,15 +272,14 @@ fun MovieRow(
                 ImageWarmingManager.cancelWarming(prevFocusedMovie!!, cancelBackdropOnly = true)
             }
             prevFocusedMovie = it
-            ImageWarmingManager.warm(context, imageLoader, listOf(it), warmBackdrops = false)
+            ImageWarmingManager.warmSingle(context, imageLoader, it, warmBackdrops = false)
             ImageWarmingManager.warmCardBackdrop(context, imageLoader, it.mediaType, it.movieId, it.backdropUrl)
 
-            // Predictive pre-decoding for neighbors - Posters & Card Backdrops
+            // Predictive pre-decoding for neighbors - Posters only
             val nextMovie = row.movies.getOrNull(index + 1)
             val prevMovie = row.movies.getOrNull(index - 1)
-            ImageWarmingManager.warm(context, imageLoader, listOfNotNull(nextMovie, prevMovie), warmBackdrops = false)
-            nextMovie?.let { m -> ImageWarmingManager.warmCardBackdrop(context, imageLoader, m.mediaType, m.movieId, m.backdropUrl) }
-            prevMovie?.let { m -> ImageWarmingManager.warmCardBackdrop(context, imageLoader, m.mediaType, m.movieId, m.backdropUrl) }
+            nextMovie?.let { m -> ImageWarmingManager.warmSingle(context, imageLoader, m, warmBackdrops = false) }
+            prevMovie?.let { m -> ImageWarmingManager.warmSingle(context, imageLoader, m, warmBackdrops = false) }
         }
     }
 
@@ -336,7 +339,7 @@ fun MovieRow(
                     // CONTENT SLOT: Stable Data ID keys to ensure focus survives recomposition and metadata updates
                     itemsIndexed(
                         items = row.movies,
-                        key = { _, movie -> "${row.id}_${movie.mediaType.name}_${movie.movieId}" }
+                        key = { _, movie -> "${row.id}_${movie.stableKey}" }
                     ) { index, movie ->
                         val focusRequester = getRequester(index, movie)
 
@@ -345,7 +348,7 @@ fun MovieRow(
                         StableMovieCardWrapper(
                             movie = movie,
                             index = index,
-                            progress = progressMap?.get("${movie.mediaType.name}_${movie.movieId}"),
+                            progress = progressMap?.get(movie.stableKey),
                             focusRequester = focusRequester,
                             prevFocusRequester = prevFocusRequester,
                             onFocus = { m -> m?.let { onMovieFocused(row.id, it.movieId, it.mediaType) } },

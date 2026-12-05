@@ -147,7 +147,7 @@ class MovieRepositoryImpl(
         private const val CACHE_TTL_MS = 2 * 60 * 1000L // 2 Minutes
     }
 
-    private fun getCacheKey(id: String, type: MediaType): String = AlternativeLogoKey(type, id).value
+    private fun getCacheKey(id: String, type: MediaType): String = "${type.name}_$id"
 
     private fun getListMutex(key: String): Mutex {
         return listMutexMap.getOrPut(key) { Mutex() }
@@ -431,8 +431,7 @@ class MovieRepositoryImpl(
                 if (type == MediaType.MOVIE) "credits,release_dates,watch/providers,images,external_ids"
                 else "credits,content_ratings,watch/providers,images,external_ids"
             } else {
-                if (type == MediaType.MOVIE) "release_dates,watch/providers,images"
-                else "content_ratings,watch/providers,images"
+                "images"
             }
 
             HeroLogoTrace.record(

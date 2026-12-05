@@ -57,7 +57,9 @@ data class Movie(
     val isEnriched: Boolean = false,
     val isFullyEnriched: Boolean = false, // True if expensive fields like cast are populated
     val imdbId: String? = null
-)
+) {
+    val stableKey: String = "${mediaType.name}_$movieId"
+}
 
 data class Row(
     val id: String,

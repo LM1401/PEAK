@@ -16,17 +16,82 @@ object ImageWarmingManager {
 
     private val inFlightKeys = ConcurrentHashMap.newKeySet<String>()
     private val inFlightDisposables = ConcurrentHashMap<String, coil.request.Disposable>()
+    private val SHARED_TRANSFORMATION = AutoTrimTransparentBordersTransformation()
 
     fun cancelWarming(movie: Movie, cancelBackdropOnly: Boolean = false) {
         val baseKey = "${movie.mediaType.name}_${movie.movieId}"
         val backdropKey = "${baseKey}_backdrop"
+        val cardBackdropKey = "${baseKey}_card_backdrop"
         
         inFlightDisposables.remove(backdropKey)?.dispose()
         inFlightKeys.remove(backdropKey)
+        inFlightDisposables.remove(cardBackdropKey)?.dispose()
+        inFlightKeys.remove(cardBackdropKey)
         
         if (!cancelBackdropOnly) {
             inFlightDisposables.remove(baseKey)?.dispose()
             inFlightKeys.remove(baseKey)
+        }
+    }
+
+    fun warmSingle(
+        context: Context,
+        imageLoader: ImageLoader,
+        movie: Movie,
+        warmBackdrops: Boolean = false
+    ) {
+        val baseKey = "${movie.mediaType.name}_${movie.movieId}"
+        val posterKey = baseKey
+        val backdropKey = "${baseKey}_backdrop"
+
+        if (movie.imageUrl.isNotBlank()) {
+            val isInMemory = imageLoader.memoryCache?.get(MemoryCache.Key(posterKey)) != null
+            if (!isInMemory && inFlightKeys.add(posterKey)) {
+                try {
+                    val request = ImageRequest.Builder(context)
+                        .data(movie.imageUrl)
+                        .memoryCacheKey(posterKey)
+                        .diskCacheKey(posterKey)
+                        .allowHardware(true)
+                        .crossfade(false)
+                        .listener(
+                            onSuccess = { _, _ -> finishLogoWarm(posterKey) },
+                            onError = { _, _ -> finishLogoWarm(posterKey) },
+                            onCancel = { _ -> finishLogoWarm(posterKey) }
+                        )
+                        .build()
+                    inFlightDisposables[posterKey] = imageLoader.enqueue(request)
+                } catch (_: Throwable) {
+                    finishLogoWarm(posterKey)
+                }
+            }
+        }
+
+        if (warmBackdrops && movie.backdropUrl.isNotBlank()) {
+            val isInMemory = imageLoader.memoryCache?.get(MemoryCache.Key(backdropKey)) != null
+            if (!isInMemory && inFlightKeys.add(backdropKey)) {
+                try {
+                    val request = ImageRequest.Builder(context)
+                        .data(movie.backdropUrl)
+                        .memoryCacheKey(backdropKey)
+                        .diskCacheKey(backdropKey)
+                        .allowHardware(true)
+                        .crossfade(false)
+                        .listener(
+                            onSuccess = { _, _ -> finishLogoWarm(backdropKey) },
+                            onError = { _, _ -> finishLogoWarm(backdropKey) },
+                            onCancel = { _ -> finishLogoWarm(backdropKey) }
+                        )
+                        .build()
+                    inFlightDisposables[backdropKey] = imageLoader.enqueue(request)
+                } catch (_: Throwable) {
+                    finishLogoWarm(backdropKey)
+                }
+            }
+        }
+
+        if (movie.isEnriched) {
+            warmLogo(context, imageLoader, movie.mediaType, movie.movieId, movie.titleLogoUrl)
         }
     }
 
@@ -39,66 +104,7 @@ object ImageWarmingManager {
         movies: List<Movie>,
         warmBackdrops: Boolean = false
     ) {
-        movies.forEach { movie ->
-            val baseKey = "${movie.mediaType.name}_${movie.movieId}"
-            val posterKey = baseKey
-            val backdropKey = "${baseKey}_backdrop"
-
-            // 1. WARM POSTER (Key: mediaType_movieId)
-            if (movie.imageUrl.isNotBlank()) {
-                val isInMemory = imageLoader.memoryCache?.get(MemoryCache.Key(posterKey)) != null
-                if (!isInMemory && inFlightKeys.add(posterKey)) {
-                    try {
-                        val request = ImageRequest.Builder(context)
-                            .data(movie.imageUrl)
-                            .memoryCacheKey(posterKey)
-                            .diskCacheKey(posterKey)
-                            .allowHardware(true)
-                            .crossfade(false)
-                            .listener(
-                                onSuccess = { _, _ -> inFlightKeys.remove(posterKey); inFlightDisposables.remove(posterKey) },
-                                onError = { _, _ -> inFlightKeys.remove(posterKey); inFlightDisposables.remove(posterKey) },
-                                onCancel = { _ -> inFlightKeys.remove(posterKey); inFlightDisposables.remove(posterKey) }
-                            )
-                            .build()
-                        inFlightDisposables[posterKey] = imageLoader.enqueue(request)
-                    } catch (_: Throwable) {
-                        inFlightKeys.remove(posterKey)
-                        inFlightDisposables.remove(posterKey)
-                    }
-                }
-            }
-
-            // 2. WARM BACKDROP (Key: mediaType_movieId + "_backdrop")
-            if (warmBackdrops && movie.backdropUrl.isNotBlank()) {
-                val isInMemory = imageLoader.memoryCache?.get(MemoryCache.Key(backdropKey)) != null
-                if (!isInMemory && inFlightKeys.add(backdropKey)) {
-                    try {
-                        val request = ImageRequest.Builder(context)
-                            .data(movie.backdropUrl)
-                            .memoryCacheKey(backdropKey)
-                            .diskCacheKey(backdropKey)
-                            .allowHardware(true)
-                            .crossfade(false)
-                            .listener(
-                                onSuccess = { _, _ -> inFlightKeys.remove(backdropKey); inFlightDisposables.remove(backdropKey) },
-                                onError = { _, _ -> inFlightKeys.remove(backdropKey); inFlightDisposables.remove(backdropKey) },
-                                onCancel = { _ -> inFlightKeys.remove(backdropKey); inFlightDisposables.remove(backdropKey) }
-                            )
-                            .build()
-                        inFlightDisposables[backdropKey] = imageLoader.enqueue(request)
-                    } catch (_: Throwable) {
-                        inFlightKeys.remove(backdropKey)
-                        inFlightDisposables.remove(backdropKey)
-                    }
-                }
-            }
-
-            // 3. WARM TITLE LOGO (Key: titleLogoUrl)
-            if (movie.isEnriched) {
-                warmLogo(context, imageLoader, movie.mediaType, movie.movieId, movie.titleLogoUrl)
-            }
-        }
+        movies.forEach { warmSingle(context, imageLoader, it, warmBackdrops) }
     }
 
     /**
@@ -114,8 +120,7 @@ object ImageWarmingManager {
     ) {
         if (logoUrl.isNullOrBlank()) return
 
-        val transformation = AutoTrimTransparentBordersTransformation()
-        val logoMemoryKey = PeakImageLoader.getLogoMemoryCacheKey(logoUrl, transformation.cacheKey)
+        val logoMemoryKey = PeakImageLoader.getLogoMemoryCacheKey(logoUrl, SHARED_TRANSFORMATION.cacheKey)
 
         val isInMemory = imageLoader.memoryCache?.get(MemoryCache.Key(logoMemoryKey)) != null
         if (isInMemory) {
@@ -132,7 +137,7 @@ object ImageWarmingManager {
                     .data(logoUrl)
                     .memoryCacheKey(logoMemoryKey)
                     .diskCacheKey(logoUrl)
-                    .transformations(transformation)
+                    .transformations(SHARED_TRANSFORMATION)
                     .allowHardware(true)
                     .crossfade(false)
                     .listener(

@@ -31,6 +31,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import com.example.peak.ui.components.sidebar.BookmarkIcon
 
+private val CARD_SHAPE = RoundedCornerShape(12.dp)
+private val FOCUSED_BORDER_COLOR = Color.White.copy(alpha = 0.8f)
+private val FOCUSED_GLOW_COLOR = Color.Black.copy(alpha = 0.5f)
+
 /**
  * Large, cinematic Movie Card for the Home Screen.
  * Optimized for performance: asynchronous loading with stable placeholders and robust fallbacks.
@@ -57,6 +61,9 @@ fun MovieCard(
         label = "movie_card_scale"
     )
 
+    val focusedBorder = remember { Border(border = BorderStroke(2.dp, FOCUSED_BORDER_COLOR), inset = 0.dp) }
+    val focusedGlow = remember { Glow(elevationColor = FOCUSED_GLOW_COLOR, elevation = 20.dp) }
+
     Card(
         onClick = { onClick(movie) },
         modifier = modifier
@@ -72,23 +79,14 @@ fun MovieCard(
                 transformOrigin = TransformOrigin.Center
                 clip = false
             },
-        scale = CardDefaults.scale(focusedScale = 1f), // Disable native scaling
-        shape = CardDefaults.shape(shape = RoundedCornerShape(12.dp)), // Slightly rounder for Netflix look
-        border = CardDefaults.border(
-            focusedBorder = Border(
-                border = BorderStroke(2.dp, Color.White.copy(alpha = 0.8f)),
-                inset = 0.dp
-            )
-        ),
-        glow = CardDefaults.glow(
-            focusedGlow = Glow(
-                elevationColor = Color.Black.copy(alpha = 0.5f),
-                elevation = 20.dp
-            )
-        )
+        scale = CardDefaults.scale(focusedScale = 1f),
+        shape = CardDefaults.shape(shape = CARD_SHAPE),
+        border = CardDefaults.border(focusedBorder = focusedBorder),
+        glow = CardDefaults.glow(focusedGlow = focusedGlow)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            val posterKey = "${movie.mediaType.name}_${movie.movieId}"
+            val posterKey = remember(movie.movieId, movie.mediaType) { "${movie.mediaType.name}_${movie.movieId}" }
+            val cardBackdropKey = remember(posterKey) { "${posterKey}_card_backdrop" }
             var isImageError by remember(movie.movieId, movie.mediaType, movie.imageUrl) { mutableStateOf(false) }
 
             if (movie.imageUrl.isBlank() || isImageError) {
@@ -125,7 +123,6 @@ fun MovieCard(
                 )
 
                 // Top Layer: Backdrop (only when focused)
-                val cardBackdropKey = "${posterKey}_card_backdrop"
                 val showCardBackdrop = isLocalFocused && movie.backdropUrl.isNotBlank()
 
                 androidx.compose.animation.AnimatedVisibility(
