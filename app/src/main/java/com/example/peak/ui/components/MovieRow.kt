@@ -264,17 +264,19 @@ fun MovieRow(
             }
 
             // DIRECT WARMING: Fire-and-forget immediate decode trigger
-            // For focused items, we warm the POSTER ONLY (Backdrop prewarming disabled to save memory).
             if (prevFocusedMovie != null && prevFocusedMovie?.movieId != it.movieId) {
                 ImageWarmingManager.cancelWarming(prevFocusedMovie!!, cancelBackdropOnly = true)
             }
             prevFocusedMovie = it
             ImageWarmingManager.warm(context, imageLoader, listOf(it), warmBackdrops = false)
+            ImageWarmingManager.warmCardBackdrop(context, imageLoader, it.mediaType, it.movieId, it.backdropUrl)
 
-            // Predictive pre-decoding for neighbors - Posters only
+            // Predictive pre-decoding for neighbors - Posters & Card Backdrops
             val nextMovie = row.movies.getOrNull(index + 1)
             val prevMovie = row.movies.getOrNull(index - 1)
             ImageWarmingManager.warm(context, imageLoader, listOfNotNull(nextMovie, prevMovie), warmBackdrops = false)
+            nextMovie?.let { m -> ImageWarmingManager.warmCardBackdrop(context, imageLoader, m.mediaType, m.movieId, m.backdropUrl) }
+            prevMovie?.let { m -> ImageWarmingManager.warmCardBackdrop(context, imageLoader, m.mediaType, m.movieId, m.backdropUrl) }
         }
     }
 
@@ -389,7 +391,11 @@ private fun StableMovieCardWrapper(
     // FIX: Local focus is the single source of truth for visual expansion
     var isLocalFocused by remember { mutableStateOf(false) }
 
-    val cardWidth = if (isLocalFocused) 320.dp else 145.dp
+    val cardWidth by animateDpAsState(
+        targetValue = if (isLocalFocused) 320.dp else 145.dp,
+        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+        label = "card_width"
+    )
 
     Column(
         modifier = Modifier

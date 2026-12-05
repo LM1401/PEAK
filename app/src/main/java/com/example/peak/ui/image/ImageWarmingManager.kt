@@ -188,4 +188,42 @@ object ImageWarmingManager {
         inFlightKeys.remove(logoKey)
         inFlightDisposables.remove(logoKey)
     }
+
+    /**
+     * Warms a lightweight 640x400 card backdrop specifically for expanded card focus (320dp x 200dp at 2x resolution).
+     * Uses memory/disk cache key: "${mediaType.name}_${mediaId}_card_backdrop".
+     */
+    internal fun warmCardBackdrop(
+        context: Context,
+        imageLoader: ImageLoader,
+        mediaType: MediaType,
+        mediaId: String,
+        backdropUrl: String?
+    ) {
+        if (backdropUrl.isNullOrBlank()) return
+
+        val cardBackdropKey = "${mediaType.name}_${mediaId}_card_backdrop"
+        val isInMemory = imageLoader.memoryCache?.get(MemoryCache.Key(cardBackdropKey)) != null
+
+        if (!isInMemory && inFlightKeys.add(cardBackdropKey)) {
+            try {
+                val request = ImageRequest.Builder(context)
+                    .data(backdropUrl)
+                    .memoryCacheKey(cardBackdropKey)
+                    .diskCacheKey(cardBackdropKey)
+                    .size(640, 400)
+                    .allowHardware(true)
+                    .crossfade(false)
+                    .listener(
+                        onSuccess = { _, _ -> finishLogoWarm(cardBackdropKey) },
+                        onError = { _, _ -> finishLogoWarm(cardBackdropKey) },
+                        onCancel = { _ -> finishLogoWarm(cardBackdropKey) }
+                    )
+                    .build()
+                inFlightDisposables[cardBackdropKey] = imageLoader.enqueue(request)
+            } catch (_: Throwable) {
+                finishLogoWarm(cardBackdropKey)
+            }
+        }
+    }
 }

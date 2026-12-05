@@ -1,6 +1,7 @@
 package com.example.peak.ui.components
 
 import androidx.compose.animation.*
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -51,7 +52,8 @@ fun MovieCard(
 
     // GPU-ACCELERATED SCALE: Subtle pop-out effect
     val scale by animateFloatAsState(
-        targetValue = if (isLocalFocused) 1.05f else 1f,
+        targetValue = if (isLocalFocused) 1.02f else 1f,
+        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
         label = "movie_card_scale"
     )
 
@@ -87,19 +89,6 @@ fun MovieCard(
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             val posterKey = "${movie.mediaType.name}_${movie.movieId}"
-            val backdropKey = "${posterKey}_backdrop"
-
-            var isUsingBackdrop by remember { mutableStateOf(false) }
-            LaunchedEffect(isLocalFocused, movie.backdropUrl) {
-                if (isLocalFocused && movie.backdropUrl.isNotBlank()) {
-                    isUsingBackdrop = false
-                    kotlinx.coroutines.delay(250)
-                    isUsingBackdrop = true
-                } else {
-                    isUsingBackdrop = false
-                }
-            }
-
             var isImageError by remember(movie.movieId, movie.mediaType, movie.imageUrl) { mutableStateOf(false) }
 
             if (movie.imageUrl.isBlank() || isImageError) {
@@ -119,7 +108,8 @@ fun MovieCard(
                         .data(movie.imageUrl)
                         .memoryCacheKey(posterKey)
                         .diskCacheKey(posterKey)
-                        .crossfade(200)
+                        .size(290, 400)
+                        .crossfade(false)
                         .allowHardware(true)
                         .build()
                 }
@@ -135,27 +125,31 @@ fun MovieCard(
                 )
 
                 // Top Layer: Backdrop (only when focused)
+                val cardBackdropKey = "${posterKey}_card_backdrop"
+                val showCardBackdrop = isLocalFocused && movie.backdropUrl.isNotBlank()
+
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = isUsingBackdrop,
-                    enter = androidx.compose.animation.fadeIn(animationSpec = androidx.compose.animation.core.tween(200)),
-                    exit = androidx.compose.animation.fadeOut(animationSpec = androidx.compose.animation.core.tween(200)),
+                    visible = showCardBackdrop,
+                    enter = androidx.compose.animation.fadeIn(animationSpec = tween(120, easing = FastOutSlowInEasing)),
+                    exit = androidx.compose.animation.fadeOut(animationSpec = tween(80, easing = FastOutSlowInEasing)),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    val backdropRequest = remember<ImageRequest>(
+                    val cardBackdropRequest = remember<ImageRequest>(
                         movie.movieId,
                         movie.mediaType,
                         movie.backdropUrl
                     ) {
                         ImageRequest.Builder(context)
                             .data(movie.backdropUrl)
-                            .memoryCacheKey(backdropKey)
-                            .diskCacheKey(backdropKey)
-                            .crossfade(200)
+                            .memoryCacheKey(cardBackdropKey)
+                            .diskCacheKey(cardBackdropKey)
+                            .size(640, 400)
+                            .crossfade(false)
                             .allowHardware(true)
                             .build()
                     }
                     AsyncImage(
-                        model = backdropRequest,
+                        model = cardBackdropRequest,
                         imageLoader = imageLoader,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
