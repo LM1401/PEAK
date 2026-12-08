@@ -38,6 +38,8 @@ import com.example.peak.ui.image.PeakImageLoader
 import com.example.peak.util.PeakLogoLogger
 import java.util.concurrent.atomic.AtomicBoolean
 
+private val SHARED_LOGO_TRANSFORMATION = AutoTrimTransparentBordersTransformation()
+
 /**
  * Stage 8B: Calculates adaptive logo presentation height based on aspect ratio geometry.
  */
@@ -110,7 +112,7 @@ fun CinematicTitleView(
             contentAlignment = alignment
         ) {
             if (hasLogoUrl && (!isLogoError || retryTrigger < 2)) {
-                val transformation = remember { AutoTrimTransparentBordersTransformation() }
+                val transformation = SHARED_LOGO_TRANSFORMATION
                 val logoMemoryKey = remember(titleLogoUrl) {
                     if (titleLogoUrl.isNullOrBlank()) null
                     else PeakImageLoader.getLogoMemoryCacheKey(titleLogoUrl, transformation.cacheKey)

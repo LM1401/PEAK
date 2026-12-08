@@ -13,6 +13,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import coil.size.Precision
 import com.example.peak.domain.model.Movie
 
 import com.example.peak.ui.image.PeakImageLoader
@@ -57,9 +58,9 @@ fun CinematicBackground(
         }
     }
 
-    // Scale Animation (Slow zoom effect)
+    // Scale Animation (Slow zoom effect - deferred to graphicsLayer draw phase)
     val infiniteTransition = rememberInfiniteTransition(label = "CinematicZoom")
-    val scale by infiniteTransition.animateFloat(
+    val scaleState = infiniteTransition.animateFloat(
         initialValue = 1.0f,
         targetValue = 1.06f,
         animationSpec = infiniteRepeatable(
@@ -83,6 +84,8 @@ fun CinematicBackground(
                         .data(current.url)
                         .memoryCacheKey(current.key)
                         .diskCacheKey(current.key)
+                        .size(1920, 1080)
+                        .precision(Precision.INEXACT)
                         .crossfade(false)
                         .allowHardware(true)
                         .build()
@@ -92,6 +95,7 @@ fun CinematicBackground(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
+                        val scale = scaleState.value
                         scaleX = scale
                         scaleY = scale
                     },
@@ -118,6 +122,8 @@ fun CinematicBackground(
                         .data(pending.url)
                         .memoryCacheKey(pending.key)
                         .diskCacheKey(pending.key)
+                        .size(1920, 1080)
+                        .precision(Precision.INEXACT)
                         .crossfade(200)
                         .allowHardware(true)
                         .build()
@@ -139,6 +145,7 @@ fun CinematicBackground(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
+                        val scale = scaleState.value
                         scaleX = scale
                         scaleY = scale
                     },

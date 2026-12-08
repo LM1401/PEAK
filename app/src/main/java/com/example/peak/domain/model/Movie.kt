@@ -1,5 +1,7 @@
 package com.example.peak.domain.model
 
+import androidx.compose.runtime.Immutable
+
 /**
  * Identity types for media in the PEAK ecosystem.
  */
@@ -20,6 +22,7 @@ enum class LogoSource {
 /**
  * Domain model for a cast member with optional avatar image URL.
  */
+@Immutable
 data class CastMember(
     val name: String,
     val profileUrl: String? = null
@@ -29,6 +32,7 @@ data class CastMember(
  * Domain model for a Movie or TV Show. 
  * This is what the UI will use to display data.
  */
+@Immutable
 data class Movie(
     val movieId: String,
     val mediaType: MediaType = MediaType.MOVIE,
@@ -61,6 +65,7 @@ data class Movie(
     val stableKey: String = "${mediaType.name}_$movieId"
 }
 
+@Immutable
 data class Row(
     val id: String,
     val title: String,
@@ -68,6 +73,7 @@ data class Row(
     val isPlaceholder: Boolean = false
 )
 
+@Immutable
 data class FocusState(
     val rowId: String,
     val movieId: String,

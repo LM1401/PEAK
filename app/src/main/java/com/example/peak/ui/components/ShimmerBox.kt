@@ -1,28 +1,25 @@
 package com.example.peak.ui.components
 
-import androidx.compose.animation.core.*
-import androidx.compose.foundation.background
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
-/**
- * A lightweight, reusable shimmer placeholder for Android TV.
- * Uses a simple linear gradient and infinite transition for smooth performance.
- */
 @Composable
-fun ShimmerBox(
-    modifier: Modifier = Modifier,
-    shimmerColor: Color = Color.White.copy(alpha = 0.1f),
-    backgroundColor: Color = Color(0xFF1A1A1A)
-) {
+fun rememberShimmerOffsetState(): State<Float> {
     val transition = rememberInfiniteTransition(label = "ShimmerTransition")
-    val translateAnim by transition.animateFloat(
+    return transition.animateFloat(
         initialValue = 0f,
         targetValue = 1000f,
         animationSpec = infiniteRepeatable(
@@ -31,20 +28,40 @@ fun ShimmerBox(
         ),
         label = "ShimmerTranslation"
     )
+}
 
-    val shimmerBrush = Brush.linearGradient(
-        colors = listOf(
-            backgroundColor,
-            shimmerColor,
-            backgroundColor,
-        ),
-        start = Offset.Zero,
-        end = Offset(x = translateAnim, y = translateAnim)
-    )
+/**
+ * A lightweight, reusable shimmer placeholder for Android TV.
+ * Reads animation offset in the draw phase to avoid per-frame recompositions.
+ */
+@Composable
+fun ShimmerBox(
+    modifier: Modifier = Modifier,
+    shimmerColor: Color = Color.White.copy(alpha = 0.1f),
+    backgroundColor: Color = Color(0xFF1A1A1A),
+    shimmerOffsetState: State<Float>? = null
+) {
+    val offsetState = shimmerOffsetState ?: rememberShimmerOffsetState()
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(shimmerBrush)
+            .drawWithCache {
+                val colors = listOf(
+                    backgroundColor,
+                    shimmerColor,
+                    backgroundColor,
+                )
+                onDrawBehind {
+                    val translateAnim = offsetState.value
+                    drawRect(
+                        brush = Brush.linearGradient(
+                            colors = colors,
+                            start = Offset.Zero,
+                            end = Offset(x = translateAnim, y = translateAnim)
+                        )
+                    )
+                }
+            }
     )
 }

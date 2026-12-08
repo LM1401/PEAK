@@ -20,8 +20,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.layout.IntrinsicMeasurable
+import androidx.compose.ui.layout.IntrinsicMeasureScope
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.node.LayoutModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.invalidateMeasurement
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.tv.material3.MaterialTheme
@@ -41,11 +53,14 @@ import com.example.peak.ui.focus.FocusMemoryManager
 import com.example.peak.ui.image.ImageWarmingManager
 import com.example.peak.ui.image.PeakImageLoader
 import com.example.peak.ui.screens.home.HomeConstants
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 internal data class FocusedLogoWarmTarget(
@@ -128,24 +143,12 @@ fun MovieRow(
         }
     }
 
-    val rowFocusState by remember(row.id) {
-        focusStateFlow.map { state -> state?.takeIf { it.rowId == row.id } }.distinctUntilChanged()
-    }.collectAsState(initial = null)
-
-    val isFocused = rowFocusState != null
-    val focusedMovieId = rowFocusState?.movieId
-    val focusedMediaType = rowFocusState?.mediaType
-    val focusedStateMovie = rowFocusState?.movie
-
-    val focusedMovie = remember(row.movies, focusedMovieId, focusedMediaType, focusedStateMovie) {
-        resolveFocusedMovie(row.movies, focusedMovieId, focusedMediaType, focusedStateMovie)
-    }
-    val focusedLogoWarmTarget = remember(focusedMovie) {
-        focusedMovie.toFocusedLogoWarmTarget()
-    }
+    val isFocused by remember(row.id, focusStateFlow) {
+        focusStateFlow.map { state -> state?.rowId == row.id }.distinctUntilChanged()
+    }.collectAsState(initial = false)
     
     // BACKWARD COMPATIBILITY: Internal map if no registry provided
-    val localFocusRequesters = remember { mutableStateMapOf<String, FocusRequester>() }
+    val localFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
 
     fun getRequester(index: Int, movie: Movie): FocusRequester {
         return focusRegistry?.getCardRequester(row.id, index)
@@ -209,78 +212,108 @@ fun MovieRow(
 
     // Re-evaluate logo eligibility when the focused item is enriched or its logo URL changes.
     // Keep this separate from focus scrolling/poster warming so enrichment does not restart those effects.
-    LaunchedEffect(isFocused, focusedLogoWarmTarget) {
+    LaunchedEffect(isFocused, row.id, focusStateFlow) {
         if (!isFocused) return@LaunchedEffect
 
-        focusedLogoWarmTarget?.let { target ->
-            ImageWarmingManager.warmLogo(
-                context = context,
-                imageLoader = imageLoader,
-                mediaType = target.mediaType,
-                mediaId = target.mediaId,
-                logoUrl = target.logoUrl
-            )
-        }
+        snapshotFlow { currentMovies }
+            .combine(
+                focusStateFlow
+                    .map { state -> state?.takeIf { it.rowId == row.id } }
+                    .distinctUntilChanged()
+            ) { movies, rowFocusState ->
+                resolveFocusedMovie(
+                    rowMovies = movies,
+                    focusedMovieId = rowFocusState?.movieId,
+                    focusedMediaType = rowFocusState?.mediaType,
+                    focusedStateMovie = rowFocusState?.movie
+                ).toFocusedLogoWarmTarget()
+            }
+            .distinctUntilChanged()
+            .collectLatest { target ->
+                target?.let {
+                    delay(120L)
+                    ImageWarmingManager.warmLogo(
+                        context = context,
+                        imageLoader = imageLoader,
+                        mediaType = it.mediaType,
+                        mediaId = it.mediaId,
+                        logoUrl = it.logoUrl
+                    )
+                }
+            }
     }
 
     var isRowFocusedInternal by remember { mutableStateOf(false) }
     var prevFocusedMovie by remember { mutableStateOf<Movie?>(null) }
 
-    // Persist focus and trigger DIRECT WARMING on focus change
-    LaunchedEffect(isFocused, focusedMovieId) {
+    // Persist focus, align scroll immediately, and debounce image warming on focus change
+    LaunchedEffect(isFocused, row.id, focusStateFlow) {
         if (!isFocused) return@LaunchedEffect
 
-        val index = row.movies.indexOfFirst { it.movieId == focusedMovieId }
-        val focused = row.movies.getOrNull(index)
+        focusStateFlow
+            .map { state -> state?.takeIf { it.rowId == row.id }?.movieId }
+            .distinctUntilChanged()
+            .collectLatest { focusedMovieId ->
+                if (focusedMovieId == null) return@collectLatest
+                val movies = currentMovies
+                val index = movies.indexOfFirst { it.movieId == focusedMovieId }
+                val focused = movies.getOrNull(index) ?: return@collectLatest
 
-        focused?.let {
-            focusManager?.saveFocus(row.id, it.movieId)
+                focusManager?.saveFocus(row.id, focused.movieId)
 
-            // WHOLE-CARD SCROLL ALIGNMENT: Scroll list to align to a deterministic card-aligned offset
-            if (index >= 0) {
-                val unfocusedWidthPx = with(density) { 145.dp.toPx() }
-                val layoutInfo = listState.layoutInfo
-                val visibleItems = layoutInfo.visibleItemsInfo
-                val targetItem = visibleItems.find { item -> item.index == index }
+                coroutineScope {
+                    // WHOLE-CARD SCROLL ALIGNMENT: Scroll list to align to a deterministic card-aligned offset
+                    launch {
+                        if (index >= 0) {
+                            val unfocusedWidthPx = with(density) { 145.dp.toPx() }
+                            val layoutInfo = listState.layoutInfo
+                            val visibleItems = layoutInfo.visibleItemsInfo
+                            val targetItem = visibleItems.find { item -> item.index == index }
 
-                if (targetItem != null) {
-                    val viewportStart = layoutInfo.viewportStartOffset
-                    val viewportEnd = layoutInfo.viewportEndOffset
-                    val isComfortablyVisible = targetItem.offset >= viewportStart + unfocusedWidthPx && (targetItem.offset + targetItem.size) <= viewportEnd - unfocusedWidthPx
-                    if (!isComfortablyVisible) {
-                        var extraWidthPx = 0f
-                        for (item in visibleItems) {
-                            if (item.index < index) {
-                                val extra = item.size - unfocusedWidthPx
-                                if (extra > 0f) {
-                                    extraWidthPx += extra
+                            if (targetItem != null) {
+                                val viewportStart = layoutInfo.viewportStartOffset
+                                val viewportEnd = layoutInfo.viewportEndOffset
+                                val isComfortablyVisible = targetItem.offset >= viewportStart + unfocusedWidthPx &&
+                                    (targetItem.offset + targetItem.size) <= viewportEnd - unfocusedWidthPx
+                                if (!isComfortablyVisible) {
+                                    var extraWidthPx = 0f
+                                    for (item in visibleItems) {
+                                        if (item.index < index) {
+                                            val extra = item.size - unfocusedWidthPx
+                                            if (extra > 0f) {
+                                                extraWidthPx += extra
+                                            }
+                                        }
+                                    }
+                                    val deltaPx = targetItem.offset - extraWidthPx
+                                    if (abs(deltaPx) > 5.0f) {
+                                        listState.animateScrollBy(deltaPx)
+                                    }
                                 }
+                            } else {
+                                listState.scrollToItem(index, 0)
                             }
                         }
-                        val deltaPx = targetItem.offset - extraWidthPx
-                        if (abs(deltaPx) > 5.0f) {
-                            listState.animateScrollBy(deltaPx)
-                        }
                     }
-                } else {
-                    listState.scrollToItem(index, 0)
+
+                    // Settle delay so rapid D-pad navigation does not churn Coil image warming
+                    launch {
+                        delay(120L)
+                        if (prevFocusedMovie != null && prevFocusedMovie?.movieId != focused.movieId) {
+                            ImageWarmingManager.cancelWarming(prevFocusedMovie!!, cancelBackdropOnly = true)
+                        }
+                        prevFocusedMovie = focused
+                        ImageWarmingManager.warmSingle(context, imageLoader, focused, warmBackdrops = false)
+                        ImageWarmingManager.warmCardBackdrop(context, imageLoader, focused.mediaType, focused.movieId, focused.backdropUrl)
+
+                        // Predictive pre-decoding for neighbors - Posters only
+                        val nextMovie = movies.getOrNull(index + 1)
+                        val prevMovie = movies.getOrNull(index - 1)
+                        nextMovie?.let { m -> ImageWarmingManager.warmSingle(context, imageLoader, m, warmBackdrops = false) }
+                        prevMovie?.let { m -> ImageWarmingManager.warmSingle(context, imageLoader, m, warmBackdrops = false) }
+                    }
                 }
             }
-
-            // DIRECT WARMING: Fire-and-forget immediate decode trigger
-            if (prevFocusedMovie != null && prevFocusedMovie?.movieId != it.movieId) {
-                ImageWarmingManager.cancelWarming(prevFocusedMovie!!, cancelBackdropOnly = true)
-            }
-            prevFocusedMovie = it
-            ImageWarmingManager.warmSingle(context, imageLoader, it, warmBackdrops = false)
-            ImageWarmingManager.warmCardBackdrop(context, imageLoader, it.mediaType, it.movieId, it.backdropUrl)
-
-            // Predictive pre-decoding for neighbors - Posters only
-            val nextMovie = row.movies.getOrNull(index + 1)
-            val prevMovie = row.movies.getOrNull(index - 1)
-            nextMovie?.let { m -> ImageWarmingManager.warmSingle(context, imageLoader, m, warmBackdrops = false) }
-            prevMovie?.let { m -> ImageWarmingManager.warmSingle(context, imageLoader, m, warmBackdrops = false) }
-        }
     }
 
     Column(
@@ -310,6 +343,15 @@ fun MovieRow(
             modifier = Modifier.padding(start = HomeConstants.HOME_CONTENT_START_PADDING)
         )
 
+        val sharedShimmerOffset = if (row.isPlaceholder) rememberShimmerOffsetState() else null
+        val onCardFocus = remember(row.id, onMovieFocused) {
+            { m: Movie? ->
+                if (m != null) {
+                    onMovieFocused(row.id, m.movieId, m.mediaType)
+                }
+            }
+        }
+
         // SINGLE LAZYROW: Prevents structural disposal during placeholder -> content transition.
         CompositionLocalProvider(LocalBringIntoViewSpec provides NoScrollBringIntoViewSpec) {
             LazyRow(
@@ -333,13 +375,14 @@ fun MovieRow(
                 if (row.isPlaceholder) {
                     // SKELETON SLOT: Stable keys to maintain focus during loading state
                     items(10, key = { index -> "${row.id}_skeleton_slot_$index" }) {
-                        SkeletonMovieCard()
+                        SkeletonMovieCard(shimmerOffsetState = sharedShimmerOffset)
                     }
                 } else {
                     // CONTENT SLOT: Stable Data ID keys to ensure focus survives recomposition and metadata updates
                     itemsIndexed(
                         items = row.movies,
-                        key = { _, movie -> "${row.id}_${movie.stableKey}" }
+                        key = { _, movie -> "${row.id}_${movie.stableKey}" },
+                        contentType = { _, _ -> "movie_card" }
                     ) { index, movie ->
                         val focusRequester = getRequester(index, movie)
 
@@ -351,7 +394,7 @@ fun MovieRow(
                             progress = progressMap?.get(movie.stableKey),
                             focusRequester = focusRequester,
                             prevFocusRequester = prevFocusRequester,
-                            onFocus = { m -> m?.let { onMovieFocused(row.id, it.movieId, it.mediaType) } },
+                            onFocus = onCardFocus,
                             onMovieSelected = onMovieSelected,
                             onMovieClick = onMovieClick,
                             onVerticalMove = onVerticalMove,
@@ -394,15 +437,21 @@ private fun StableMovieCardWrapper(
     // FIX: Local focus is the single source of truth for visual expansion
     var isLocalFocused by remember { mutableStateOf(false) }
 
-    val cardWidth by animateDpAsState(
+    val cardWidthState = animateDpAsState(
         targetValue = if (isLocalFocused) 320.dp else 145.dp,
         animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
         label = "card_width"
     )
+    val rememberedOnClick = remember(onMovieSelected, onMovieClick) {
+        { clickedMovie: Movie ->
+            onMovieSelected(clickedMovie)
+            onMovieClick(clickedMovie)
+        }
+    }
 
     Column(
         modifier = Modifier
-            .width(cardWidth)
+            .animatedWidth(cardWidthState)
             .padding(vertical = 10.dp)
             .onFocusChanged {
                 isLocalFocused = it.hasFocus
@@ -452,10 +501,57 @@ private fun StableMovieCardWrapper(
                 },
             progress = progress,
             onFocus = onFocus,
-            onClick = {
-                onMovieSelected(movie)
-                onMovieClick(movie)
-            }
+            onClick = rememberedOnClick
         )
     }
+}
+
+private fun Modifier.animatedWidth(widthState: State<Dp>): Modifier =
+    this.then(AnimatedWidthElement(widthState))
+
+private data class AnimatedWidthElement(
+    private val widthState: State<Dp>
+) : ModifierNodeElement<AnimatedWidthNode>() {
+    override fun create(): AnimatedWidthNode = AnimatedWidthNode(widthState)
+
+    override fun update(node: AnimatedWidthNode) {
+        if (node.widthState !== widthState) {
+            node.widthState = widthState
+            node.invalidateMeasurement()
+        }
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "animatedWidth"
+        properties["widthState"] = widthState
+    }
+}
+
+private class AnimatedWidthNode(
+    var widthState: State<Dp>
+) : LayoutModifierNode, Modifier.Node() {
+    override fun MeasureScope.measure(
+        measurable: Measurable,
+        constraints: Constraints
+    ): MeasureResult {
+        val targetWidthPx = constraints.constrainWidth(widthState.value.roundToPx())
+        val childConstraints = constraints.copy(
+            minWidth = targetWidthPx,
+            maxWidth = targetWidthPx
+        )
+        val placeable = measurable.measure(childConstraints)
+        return layout(placeable.width, placeable.height) {
+            placeable.placeRelative(0, 0)
+        }
+    }
+
+    override fun IntrinsicMeasureScope.minIntrinsicWidth(
+        measurable: IntrinsicMeasurable,
+        height: Int
+    ): Int = widthState.value.roundToPx().coerceAtLeast(0)
+
+    override fun IntrinsicMeasureScope.maxIntrinsicWidth(
+        measurable: IntrinsicMeasurable,
+        height: Int
+    ): Int = widthState.value.roundToPx().coerceAtLeast(0)
 }

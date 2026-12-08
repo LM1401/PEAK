@@ -32,25 +32,24 @@ fun HeroSection(
     modifier: Modifier = Modifier
 ) {
     val movie = focusedMovieProvider()
-    key(movie?.movieId) {
-        Box(
-            modifier = modifier
-                .fillMaxWidth()
-                .wrapContentHeight(),
-            contentAlignment = Alignment.TopStart
-        ) {
-            AnimatedContent(
-                targetState = movie,
-                contentKey = { it?.movieId },
-                transitionSpec = {
-                    fadeIn(
-                        animationSpec = tween(120, easing = FastOutSlowInEasing)
-                    ) togetherWith fadeOut(
-                        animationSpec = tween(80, easing = FastOutSlowInEasing)
-                    )
-                },
-                label = "HeroTransition"
-            ) { currentMovie ->
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .wrapContentHeight(),
+        contentAlignment = Alignment.TopStart
+    ) {
+        AnimatedContent(
+            targetState = movie,
+            contentKey = { it?.movieId },
+            transitionSpec = {
+                fadeIn(
+                    animationSpec = tween(120, easing = FastOutSlowInEasing)
+                ) togetherWith fadeOut(
+                    animationSpec = tween(80, easing = FastOutSlowInEasing)
+                )
+            },
+            label = "HeroTransition"
+        ) { currentMovie ->
                 if (currentMovie != null) {
                     Column(
                         modifier = Modifier.width(HERO_CONTENT_WIDTH),
@@ -209,6 +208,5 @@ fun HeroSection(
                     Spacer(modifier = Modifier.fillMaxWidth().height(200.dp))
                 }
             }
-        }
     }
 }

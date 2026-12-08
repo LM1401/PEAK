@@ -1,6 +1,7 @@
 package com.example.peak.ui.focus
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateMapOf
 
@@ -9,6 +10,7 @@ import androidx.compose.runtime.mutableStateMapOf
  * Remembers which item was last focused in a specific row to ensure
  * smooth vertical navigation without resetting to the first item.
  */
+@Stable
 class FocusMemoryManager {
     // Key: rowId (unique row identifier), Value: itemId (last focused item in that row)
     private val memory = mutableStateMapOf<String, String>()

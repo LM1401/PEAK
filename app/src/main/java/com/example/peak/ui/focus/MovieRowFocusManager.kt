@@ -1,8 +1,8 @@
 package com.example.peak.ui.focus
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.focus.FocusRequester
 
 /**
@@ -10,9 +10,10 @@ import androidx.compose.ui.focus.FocusRequester
  * Enables deterministic vertical navigation by allowing cards to target 
  * specific FocusRequesters in adjacent rows.
  */
+@Stable
 class MovieRowFocusManager {
     // Outer key: rowId, Inner key: cardIndex
-    private val cardRequesters = mutableStateMapOf<String, MutableMap<Int, FocusRequester>>()
+    private val cardRequesters = mutableMapOf<String, MutableMap<Int, FocusRequester>>()
 
     /**
      * Returns a stable FocusRequester for a given row and card index.

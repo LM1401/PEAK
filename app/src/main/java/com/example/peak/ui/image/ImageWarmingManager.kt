@@ -6,29 +6,40 @@ import coil.memory.MemoryCache
 import coil.request.ImageRequest
 import com.example.peak.domain.model.MediaType
 import com.example.peak.domain.model.Movie
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Manager responsible for pre-decoding images into memory.
- * Uses thread-safe in-flight tracking and direct MemoryCache verification.
+ * Uses thread-safe in-flight tracking, Dispatchers.IO orchestration, and direct MemoryCache verification.
  */
 object ImageWarmingManager {
 
+    private val warmingScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val inFlightKeys = ConcurrentHashMap.newKeySet<String>()
     private val inFlightDisposables = ConcurrentHashMap<String, coil.request.Disposable>()
+    private val inFlightJobs = ConcurrentHashMap<String, Job>()
     private val SHARED_TRANSFORMATION = AutoTrimTransparentBordersTransformation()
 
     fun cancelWarming(movie: Movie, cancelBackdropOnly: Boolean = false) {
         val baseKey = "${movie.mediaType.name}_${movie.movieId}"
         val backdropKey = "${baseKey}_backdrop"
         val cardBackdropKey = "${baseKey}_card_backdrop"
-        
+
+        inFlightJobs.remove(backdropKey)?.cancel()
         inFlightDisposables.remove(backdropKey)?.dispose()
         inFlightKeys.remove(backdropKey)
+
+        inFlightJobs.remove(cardBackdropKey)?.cancel()
         inFlightDisposables.remove(cardBackdropKey)?.dispose()
         inFlightKeys.remove(cardBackdropKey)
-        
+
         if (!cancelBackdropOnly) {
+            inFlightJobs.remove(baseKey)?.cancel()
             inFlightDisposables.remove(baseKey)?.dispose()
             inFlightKeys.remove(baseKey)
         }
@@ -39,6 +50,18 @@ object ImageWarmingManager {
         imageLoader: ImageLoader,
         movie: Movie,
         warmBackdrops: Boolean = false
+    ) {
+        val appContext = context.applicationContext ?: context
+        warmingScope.launch {
+            warmSingleOnIo(appContext, imageLoader, movie, warmBackdrops)
+        }
+    }
+
+    private fun warmSingleOnIo(
+        context: Context,
+        imageLoader: ImageLoader,
+        movie: Movie,
+        warmBackdrops: Boolean
     ) {
         val baseKey = "${movie.mediaType.name}_${movie.movieId}"
         val posterKey = baseKey
@@ -52,17 +75,18 @@ object ImageWarmingManager {
                         .data(movie.imageUrl)
                         .memoryCacheKey(posterKey)
                         .diskCacheKey(posterKey)
+                        .size(290, 400)
                         .allowHardware(true)
                         .crossfade(false)
                         .listener(
-                            onSuccess = { _, _ -> finishLogoWarm(posterKey) },
-                            onError = { _, _ -> finishLogoWarm(posterKey) },
-                            onCancel = { _ -> finishLogoWarm(posterKey) }
+                            onSuccess = { _, _ -> finishKey(posterKey) },
+                            onError = { _, _ -> finishKey(posterKey) },
+                            onCancel = { _ -> finishKey(posterKey) }
                         )
                         .build()
                     inFlightDisposables[posterKey] = imageLoader.enqueue(request)
                 } catch (_: Throwable) {
-                    finishLogoWarm(posterKey)
+                    finishKey(posterKey)
                 }
             }
         }
@@ -78,25 +102,25 @@ object ImageWarmingManager {
                         .allowHardware(true)
                         .crossfade(false)
                         .listener(
-                            onSuccess = { _, _ -> finishLogoWarm(backdropKey) },
-                            onError = { _, _ -> finishLogoWarm(backdropKey) },
-                            onCancel = { _ -> finishLogoWarm(backdropKey) }
+                            onSuccess = { _, _ -> finishKey(backdropKey) },
+                            onError = { _, _ -> finishKey(backdropKey) },
+                            onCancel = { _ -> finishKey(backdropKey) }
                         )
                         .build()
                     inFlightDisposables[backdropKey] = imageLoader.enqueue(request)
                 } catch (_: Throwable) {
-                    finishLogoWarm(backdropKey)
+                    finishKey(backdropKey)
                 }
             }
         }
 
         if (movie.isEnriched) {
-            warmLogo(context, imageLoader, movie.mediaType, movie.movieId, movie.titleLogoUrl)
+            warmLogoOnIo(context, imageLoader, movie.mediaType, movie.movieId, movie.titleLogoUrl)
         }
     }
 
     /**
-     * Enqueues image requests to warm the memory cache using unified identity keys.
+     * Enqueues image requests to warm the memory cache using unified identity keys on Dispatchers.IO.
      */
     fun warm(
         context: Context,
@@ -104,7 +128,12 @@ object ImageWarmingManager {
         movies: List<Movie>,
         warmBackdrops: Boolean = false
     ) {
-        movies.forEach { warmSingle(context, imageLoader, it, warmBackdrops) }
+        if (movies.isEmpty()) return
+        val appContext = context.applicationContext ?: context
+        val snapshot = movies.toList()
+        warmingScope.launch {
+            snapshot.forEach { warmSingleOnIo(appContext, imageLoader, it, warmBackdrops) }
+        }
     }
 
     /**
@@ -112,6 +141,22 @@ object ImageWarmingManager {
      * Applies AutoTrimTransparentBordersTransformation with compound memory cache keys to ensure memory cache parity.
      */
     internal fun warmLogo(
+        context: Context,
+        imageLoader: ImageLoader,
+        mediaType: MediaType,
+        mediaId: String,
+        logoUrl: String?
+    ) {
+        if (logoUrl.isNullOrBlank()) return
+        val appContext = context.applicationContext ?: context
+        val logoMemoryKey = PeakImageLoader.getLogoMemoryCacheKey(logoUrl, SHARED_TRANSFORMATION.cacheKey)
+        val job = warmingScope.launch {
+            warmLogoOnIo(appContext, imageLoader, mediaType, mediaId, logoUrl)
+        }
+        inFlightJobs[logoMemoryKey] = job
+    }
+
+    private fun warmLogoOnIo(
         context: Context,
         imageLoader: ImageLoader,
         mediaType: MediaType,
@@ -130,7 +175,7 @@ object ImageWarmingManager {
                 mediaId = mediaId,
                 imageSource = HeroLogoTrace.ImageSource.MEMORY_CACHE
             )
-            finishLogoWarm(logoMemoryKey)
+            finishKey(logoMemoryKey)
         } else if (inFlightKeys.add(logoMemoryKey)) {
             try {
                 val request = ImageRequest.Builder(context)
@@ -155,7 +200,7 @@ object ImageWarmingManager {
                                 mediaId = mediaId,
                                 imageSource = HeroLogoTrace.ImageSource.fromCoilName(result.dataSource.name)
                             )
-                            finishLogoWarm(logoMemoryKey)
+                            finishKey(logoMemoryKey)
                         },
                         onError = { _, _ ->
                             HeroLogoTrace.record(
@@ -163,7 +208,7 @@ object ImageWarmingManager {
                                 mediaType = mediaType,
                                 mediaId = mediaId
                             )
-                            finishLogoWarm(logoMemoryKey)
+                            finishKey(logoMemoryKey)
                         },
                         onCancel = { _ ->
                             HeroLogoTrace.record(
@@ -172,7 +217,7 @@ object ImageWarmingManager {
                                 mediaId = mediaId,
                                 outcome = HeroLogoTrace.Outcome.CANCELLED
                             )
-                            finishLogoWarm(logoMemoryKey)
+                            finishKey(logoMemoryKey)
                         }
                     )
                     .build()
@@ -184,14 +229,15 @@ object ImageWarmingManager {
                     mediaId = mediaId,
                     outcome = HeroLogoTrace.Outcome.FAILED
                 )
-                finishLogoWarm(logoMemoryKey)
+                finishKey(logoMemoryKey)
             }
         }
     }
 
-    private fun finishLogoWarm(logoKey: String) {
-        inFlightKeys.remove(logoKey)
-        inFlightDisposables.remove(logoKey)
+    private fun finishKey(key: String) {
+        inFlightJobs.remove(key)
+        inFlightKeys.remove(key)
+        inFlightDisposables.remove(key)
     }
 
     /**
@@ -206,29 +252,34 @@ object ImageWarmingManager {
         backdropUrl: String?
     ) {
         if (backdropUrl.isNullOrBlank()) return
-
+        val appContext = context.applicationContext ?: context
         val cardBackdropKey = "${mediaType.name}_${mediaId}_card_backdrop"
-        val isInMemory = imageLoader.memoryCache?.get(MemoryCache.Key(cardBackdropKey)) != null
 
-        if (!isInMemory && inFlightKeys.add(cardBackdropKey)) {
-            try {
-                val request = ImageRequest.Builder(context)
-                    .data(backdropUrl)
-                    .memoryCacheKey(cardBackdropKey)
-                    .diskCacheKey(cardBackdropKey)
-                    .size(640, 400)
-                    .allowHardware(true)
-                    .crossfade(false)
-                    .listener(
-                        onSuccess = { _, _ -> finishLogoWarm(cardBackdropKey) },
-                        onError = { _, _ -> finishLogoWarm(cardBackdropKey) },
-                        onCancel = { _ -> finishLogoWarm(cardBackdropKey) }
-                    )
-                    .build()
-                inFlightDisposables[cardBackdropKey] = imageLoader.enqueue(request)
-            } catch (_: Throwable) {
-                finishLogoWarm(cardBackdropKey)
+        inFlightJobs[cardBackdropKey]?.cancel()
+        val job = warmingScope.launch {
+            val isInMemory = imageLoader.memoryCache?.get(MemoryCache.Key(cardBackdropKey)) != null
+
+            if (!isInMemory && inFlightKeys.add(cardBackdropKey)) {
+                try {
+                    val request = ImageRequest.Builder(appContext)
+                        .data(backdropUrl)
+                        .memoryCacheKey(cardBackdropKey)
+                        .diskCacheKey(cardBackdropKey)
+                        .size(640, 400)
+                        .allowHardware(true)
+                        .crossfade(false)
+                        .listener(
+                            onSuccess = { _, _ -> finishKey(cardBackdropKey) },
+                            onError = { _, _ -> finishKey(cardBackdropKey) },
+                            onCancel = { _ -> finishKey(cardBackdropKey) }
+                        )
+                        .build()
+                    inFlightDisposables[cardBackdropKey] = imageLoader.enqueue(request)
+                } catch (_: Throwable) {
+                    finishKey(cardBackdropKey)
+                }
             }
         }
+        inFlightJobs[cardBackdropKey] = job
     }
 }

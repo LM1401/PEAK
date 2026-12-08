@@ -30,6 +30,7 @@ import com.example.peak.ui.focus.onRowPositioned
 
 import com.example.peak.ui.components.sidebar.SidebarItemType
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
@@ -169,16 +170,20 @@ fun HomeScreen(
     }
 
     val enrichedPreviewsFlow = viewModel.enrichedPreviews
-    val focusedMovieProvider: @Composable () -> Movie? = {
-        val currentFocusState by focusStateFlow.collectAsState()
-        val enrichedPreviews by enrichedPreviewsFlow.collectAsState()
-        remember(currentFocusState, enrichedPreviews) {
+    val resolvedFocusedMovieFlow = remember(focusStateFlow, enrichedPreviewsFlow) {
+        combine(focusStateFlow, enrichedPreviewsFlow) { currentFocusState, enrichedPreviews ->
             val focusMovie = currentFocusState?.movie
             if (focusMovie != null) {
                 val key = "${focusMovie.mediaType.name}_${focusMovie.movieId}"
                 enrichedPreviews[key] ?: focusMovie
-            } else null
-        }
+            } else {
+                null
+            }
+        }.distinctUntilChanged()
+    }
+    val focusedMovieState = resolvedFocusedMovieFlow.collectAsState(initial = null)
+    val focusedMovieProvider: @Composable () -> Movie? = remember(focusedMovieState) {
+        { focusedMovieState.value }
     }
 
     HomeBaseLayout(
