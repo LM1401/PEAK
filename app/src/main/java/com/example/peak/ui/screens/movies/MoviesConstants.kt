@@ -21,8 +21,8 @@ object MoviesConstants {
     val LANDSCAPE_CARD_SPACING = 16.dp
     val LANDSCAPE_CARD_CORNER_RADIUS = 10.dp
 
-    // Top 10 Composite Cards Geometry
-    val TOP10_TOTAL_WIDTH = 245.dp
+    // Top 10 Composite Cards Geometry (16:9 Landscape Ratio)
+    val TOP10_TOTAL_WIDTH = 190.dp
     val TOP10_ARTWORK_WIDTH = 190.dp
     val TOP10_ARTWORK_HEIGHT = 107.dp
     val TOP10_CARD_SPACING = 16.dp

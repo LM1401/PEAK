@@ -112,7 +112,9 @@ fun Top10Row(
             modifier = Modifier.fillMaxWidth(),
             contentPadding = PaddingValues(
                 start = MoviesConstants.CONTENT_START_PADDING,
-                end = MoviesConstants.CONTENT_END_PADDING
+                end = MoviesConstants.CONTENT_END_PADDING,
+                top = 4.dp,
+                bottom = 4.dp
             ),
             horizontalArrangement = Arrangement.spacedBy(MoviesConstants.TOP10_CARD_SPACING)
         ) {
@@ -128,7 +130,7 @@ fun Top10Row(
                 val downRequester = getNextRowRequester?.invoke(index)
 
                 Box(
-                    modifier = Modifier.height(MoviesConstants.LANDSCAPE_CARD_HEIGHT),
+                    modifier = Modifier.height(MoviesConstants.TOP10_ARTWORK_HEIGHT),
                     contentAlignment = Alignment.Center
                 ) {
                     Top10Card(
