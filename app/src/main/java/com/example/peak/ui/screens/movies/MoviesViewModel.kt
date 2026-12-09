@@ -1,24 +1,31 @@
 package com.example.peak.ui.screens.movies
 
-import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.peak.data.remote.recognition.BrandCatalog
 import com.example.peak.domain.model.FocusState
-import com.example.peak.domain.model.MediaType
 import com.example.peak.domain.model.Movie
 import com.example.peak.domain.model.Row
-import com.example.peak.domain.repository.MovieRepository
 import com.example.peak.domain.repository.MovieListType
+import com.example.peak.domain.repository.MovieRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * ViewModel for the Movies screen (V2 Data & State Infrastructure).
- * Manages Hero Carousel, Collections, Trending Movies, Top 10, and Category Rows.
+ * Manages Hero Carousel, Collections, Trending Movies, Top 10, Category Rows,
+ * and bounded eager clearlogo batch-prefetching.
  */
 class MoviesViewModel(
     private val repository: MovieRepository,
@@ -35,9 +42,9 @@ class MoviesViewModel(
 
     val rows = _apiRowsMap.map { map ->
         val priorityOrder = listOf(
-            "movies_trending", "movies_popular", "movies_now_playing", 
-            "movies_top_rated", "movies_action", "movies_comedy", 
-            "movies_scifi", "movies_horror", "movies_thriller"
+            "movies_trending", "movies_popular", "movies_now_playing",
+            "movies_top_rated", "movies_action", "movies_comedy",
+            "movies_scifi", "movies_horror", "movies_thriller",
         )
         priorityOrder.mapNotNull { map[it] }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -51,16 +58,28 @@ class MoviesViewModel(
     private var focusDebounceJob: Job? = null
     private var heroEnrichJob: Job? = null
 
+    // Bounded eager clearlogo prefetching + batched UI update infrastructure
+    private val logoPrefetchSemaphore = Semaphore(4)
+    private val prefetchedLogoKeys = ConcurrentHashMap.newKeySet<String>()
+    private val pendingEnrichedUpdates = ConcurrentHashMap<String, Movie>()
+    private var batchFlushJob: Job? = null
+
+    companion object {
+        private const val EAGER_LOGO_PREFETCH_COUNT = 12
+        private const val PREFETCH_BATCH_SIZE = 6
+        private val ENRICH_FLUSH_WINDOW = 120.milliseconds
+    }
+
     init {
         repository.enrichedMediaFlow
             .onEach { enrichedMovie ->
-                updateRowMovie(enrichedMovie)
+                enqueueEnrichedUpdate(enrichedMovie)
             }
             .launchIn(viewModelScope)
 
         initializeCollections()
         fetchMovies()
-        
+
         // SYNC INITIAL FOCUS: Set once when first rows arrive
         rows.filter { it.isNotEmpty() }.take(1).onEach { movieRows ->
             val initialRow = movieRows.firstOrNull()
@@ -107,7 +126,7 @@ class MoviesViewModel(
                 top10State = current.top10State.copy(isLoading = true)
             )
         }
-        
+
         // 1. PRIMARY: Trending Movies (drives Hero, Trending Row, and initial focus)
         viewModelScope.launch {
             repository.getTrendingMovies().onSuccess { movies ->
@@ -129,6 +148,7 @@ class MoviesViewModel(
                     if (cached == null || !cached.isFullyEnriched) {
                         enrichFeaturedMovie(first)
                     }
+                    scheduleLogoPrefetch(featuredList)
                 }
             }.onFailure { error ->
                 _uiState.update { current ->
@@ -188,28 +208,6 @@ class MoviesViewModel(
         }
     }
 
-    /**
-     * Hero Carousel Control: Advance to next hero item.
-     */
-    fun nextHero() {
-        val size = _uiState.value.heroState.featuredMovies.size
-        if (size > 1) {
-            val nextIndex = (_uiState.value.heroState.selectedIndex + 1) % size
-            selectHeroIndex(nextIndex)
-        }
-    }
-
-    /**
-     * Hero Carousel Control: Retreat to previous hero item.
-     */
-    fun previousHero() {
-        val size = _uiState.value.heroState.featuredMovies.size
-        if (size > 1) {
-            val prevIndex = (_uiState.value.heroState.selectedIndex - 1 + size) % size
-            selectHeroIndex(prevIndex)
-        }
-    }
-
     private fun enrichFeaturedMovie(movie: Movie) {
         heroEnrichJob?.cancel()
         heroEnrichJob = viewModelScope.launch {
@@ -224,41 +222,156 @@ class MoviesViewModel(
         val updatedRaw = _rawRowsMap.updateAndGet { current ->
             current + (id to newRow)
         }
-        recomputeDisplayedRows(updatedRaw)
+        val displayedRows = recomputeDisplayedRows(updatedRaw)
+
+        // Prefetch logos for the first 10-12 cards of visible deduplicated rows
+        displayedRows.forEach { row ->
+            scheduleLogoPrefetch(row.movies.take(EAGER_LOGO_PREFETCH_COUNT))
+        }
     }
 
-    private fun updateRowMovie(movie: Movie) {
-        val updatedRaw = _rawRowsMap.updateAndGet { currentMap ->
-            currentMap.mapValues { (_, row) ->
-                val updatedMovies = row.movies.map { m ->
-                    if (m.movieId == movie.movieId && m.mediaType == movie.mediaType) {
-                        repository.getCachedMedia(m.movieId, m.mediaType) ?: movie
-                    } else m
-                }
-                row.copy(movies = updatedMovies)
+    private fun scheduleLogoPrefetch(movies: List<Movie>) {
+        if (movies.isEmpty()) return
+        val candidates = movies.filter { movie ->
+            val key = "${movie.mediaType.name}_${movie.movieId}"
+            val cached = repository.getCachedMedia(movie.movieId, movie.mediaType)
+            val effective = cached ?: movie
+            val alreadyResolved = !effective.titleLogoUrl.isNullOrBlank() || effective.isEnriched
+            if (alreadyResolved) {
+                prefetchedLogoKeys.add(key)
+                false
+            } else {
+                prefetchedLogoKeys.add(key)
             }
         }
-        recomputeDisplayedRows(updatedRaw)
+        if (candidates.isEmpty()) return
+
+        viewModelScope.launch(Dispatchers.IO) {
+            candidates.chunked(PREFETCH_BATCH_SIZE).forEach { chunk ->
+                val enrichedChunk = coroutineScope {
+                    chunk.map { movie ->
+                        async {
+                            logoPrefetchSemaphore.withPermit {
+                                val latestCached = repository.getCachedMedia(movie.movieId, movie.mediaType)
+                                if (latestCached != null && (!latestCached.titleLogoUrl.isNullOrBlank() || latestCached.isEnriched)) {
+                                    latestCached
+                                } else {
+                                    repository.getMediaById(
+                                        id = movie.movieId,
+                                        type = movie.mediaType,
+                                        requireFullDetails = false
+                                    ).getOrNull()
+                                }
+                            }
+                        }
+                    }.awaitAll().filterNotNull()
+                }
+                if (enrichedChunk.isNotEmpty()) {
+                    val batchMap = enrichedChunk.associateBy { "${it.mediaType.name}_${it.movieId}" }
+                    applyEnrichedBatch(batchMap)
+                }
+            }
+        }
+    }
+
+    private fun enqueueEnrichedUpdate(movie: Movie) {
+        val key = "${movie.mediaType.name}_${movie.movieId}"
+        pendingEnrichedUpdates[key] = movie
+        if (batchFlushJob?.isActive != true) {
+            batchFlushJob = viewModelScope.launch {
+                while (pendingEnrichedUpdates.isNotEmpty()) {
+                    delay(ENRICH_FLUSH_WINDOW)
+                    val snapshotKeys = pendingEnrichedUpdates.keys.toList()
+                    if (snapshotKeys.isEmpty()) break
+                    val batch = LinkedHashMap<String, Movie>(snapshotKeys.size)
+                    for (k in snapshotKeys) {
+                        pendingEnrichedUpdates.remove(k)?.let { batch[k] = it }
+                    }
+                    if (batch.isNotEmpty()) {
+                        applyEnrichedBatch(batch)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun applyEnrichedBatch(batchMap: Map<String, Movie>) {
+        if (batchMap.isEmpty()) return
+
+        var rowsChanged = false
+        val updatedRaw = _rawRowsMap.updateAndGet { currentMap ->
+            var mapModified = false
+            val nextMap = LinkedHashMap<String, Row>(currentMap.size)
+            for ((rowId, row) in currentMap) {
+                var rowModified = false
+                val updatedMovies = row.movies.map { m ->
+                    val key = "${m.mediaType.name}_${m.movieId}"
+                    val incoming = batchMap[key]
+                    if (incoming != null) {
+                        val resolved = repository.getCachedMedia(m.movieId, m.mediaType) ?: incoming
+                        if (hasMeaningfulUpdate(m, resolved)) {
+                            rowModified = true
+                            resolved
+                        } else {
+                            m
+                        }
+                    } else {
+                        m
+                    }
+                }
+                if (rowModified) {
+                    mapModified = true
+                    nextMap[rowId] = row.copy(movies = updatedMovies)
+                } else {
+                    nextMap[rowId] = row
+                }
+            }
+            rowsChanged = mapModified
+            if (mapModified) nextMap else currentMap
+        }
+
+        if (rowsChanged) {
+            recomputeDisplayedRows(updatedRaw)
+        }
 
         _uiState.update { current ->
-            val currentFeatured = current.heroState.featuredMovies.toMutableList()
-            var changed = false
-            for (i in currentFeatured.indices) {
-                if (currentFeatured[i].movieId == movie.movieId && currentFeatured[i].mediaType == movie.mediaType) {
-                    currentFeatured[i] = repository.getCachedMedia(movie.movieId, movie.mediaType) ?: movie
-                    changed = true
+            val currentFeatured = current.heroState.featuredMovies
+            var heroChanged = false
+            val updatedFeatured = currentFeatured.map { m ->
+                val key = "${m.mediaType.name}_${m.movieId}"
+                val incoming = batchMap[key]
+                if (incoming != null) {
+                    val resolved = repository.getCachedMedia(m.movieId, m.mediaType) ?: incoming
+                    if (hasMeaningfulUpdate(m, resolved)) {
+                        heroChanged = true
+                        resolved
+                    } else {
+                        m
+                    }
+                } else {
+                    m
                 }
             }
 
-            if (changed) {
-                current.copy(heroState = current.heroState.copy(featuredMovies = currentFeatured))
+            if (heroChanged) {
+                current.copy(heroState = current.heroState.copy(featuredMovies = updatedFeatured))
             } else {
                 current
             }
         }
     }
 
-    private fun recomputeDisplayedRows(rawMap: Map<String, Row>) {
+    private fun hasMeaningfulUpdate(existing: Movie, candidate: Movie): Boolean {
+        return existing.titleLogoUrl != candidate.titleLogoUrl ||
+            existing.logoAspectRatio != candidate.logoAspectRatio ||
+            existing.isEnriched != candidate.isEnriched ||
+            existing.isFullyEnriched != candidate.isFullyEnriched ||
+            existing.genres != candidate.genres ||
+            existing.duration != candidate.duration ||
+            existing.description != candidate.description
+    }
+
+    private fun recomputeDisplayedRows(rawMap: Map<String, Row>): List<Row> {
         val rawPopular = rawMap["movies_popular"]?.movies.orEmpty()
         val top10Movies = rawPopular.take(10)
         val top10Ids = top10Movies.mapTo(mutableSetOf()) { it.movieId }
@@ -339,6 +452,7 @@ class MoviesViewModel(
                 rows = orderedList
             )
         }
+        return orderedList
     }
 
     fun onMovieFocused(rowId: String, movie: Movie) {
@@ -347,7 +461,7 @@ class MoviesViewModel(
 
         val repoCached = repository.getCachedMedia(movie.movieId, movie.mediaType)
         val activeMovie = repoCached ?: movie
-        
+
         _focusState.value = FocusState(rowId, movie.movieId, movie.mediaType, activeMovie)
 
         if (!activeMovie.isFullyEnriched) {

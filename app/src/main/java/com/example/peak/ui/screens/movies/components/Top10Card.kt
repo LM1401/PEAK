@@ -58,6 +58,7 @@ import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.peak.domain.model.Movie
+import com.example.peak.ui.image.AutoTrimTransparentBordersTransformation
 import com.example.peak.ui.image.PeakImageLoader
 import com.example.peak.ui.screens.movies.MoviesConstants
 import com.example.peak.ui.screens.movies.RankedMovie
@@ -71,6 +72,7 @@ private val TOP10_RANK_FOCUSED_COLOR = TOP10_FOCUSED_BORDER_COLOR.copy(alpha = 0
 private val TOP10_FOCUSED_GLOW_COLOR = TOP10_FOCUSED_BORDER_COLOR.copy(alpha = 0.45f)
 private val TOP10_FOCUSED_BORDER = BorderStroke(2.dp, TOP10_FOCUSED_BORDER_COLOR)
 private val TOP10_UNFOCUSED_BORDER = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f))
+private val TOP10_LOGO_TRANSFORMATION = AutoTrimTransparentBordersTransformation()
 private val TOP10_VIGNETTE_BRUSH = Brush.verticalGradient(
     0.0f to Color.Transparent,
     0.45f to Color.Black.copy(alpha = 0.35f),
@@ -142,14 +144,17 @@ fun Top10Card(
             .build()
     }
     val logoRequest = remember(movie.movieId, movie.mediaType, movie.titleLogoUrl, logoWidthPx, logoHeightPx) {
-        if (movie.titleLogoUrl.isNullOrBlank()) {
+        val logoUrl = movie.titleLogoUrl
+        if (logoUrl.isNullOrBlank()) {
             null
         } else {
+            val baseKey = PeakImageLoader.getLogoMemoryCacheKey(logoUrl, TOP10_LOGO_TRANSFORMATION.cacheKey)
             ImageRequest.Builder(context)
-                .data(movie.titleLogoUrl)
-                .memoryCacheKey("${posterKey}_logo_${logoWidthPx}x${logoHeightPx}")
-                .diskCacheKey(movie.titleLogoUrl)
+                .data(logoUrl)
+                .memoryCacheKey("${baseKey}_${logoWidthPx}x${logoHeightPx}")
+                .diskCacheKey(logoUrl)
                 .size(logoWidthPx, logoHeightPx)
+                .transformations(TOP10_LOGO_TRANSFORMATION)
                 .crossfade(false)
                 .allowHardware(true)
                 .build()
@@ -329,13 +334,16 @@ private fun Top10WatermarkLockup(
                 maxLines = 1
             )
 
-            if (logoRequest != null) {
+            var isLogoError by remember(logoRequest) { mutableStateOf(false) }
+
+            if (logoRequest != null && !isLogoError) {
                 AsyncImage(
                     model = logoRequest,
                     imageLoader = imageLoader,
                     contentDescription = title,
                     contentScale = ContentScale.Fit,
                     alignment = Alignment.BottomStart,
+                    onError = { isLogoError = true },
                     modifier = Modifier
                         .height(22.dp)
                         .fillMaxWidth()

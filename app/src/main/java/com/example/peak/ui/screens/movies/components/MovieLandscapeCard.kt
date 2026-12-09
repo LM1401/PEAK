@@ -55,6 +55,7 @@ import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.peak.domain.model.Movie
+import com.example.peak.ui.image.AutoTrimTransparentBordersTransformation
 import com.example.peak.ui.image.PeakImageLoader
 import com.example.peak.ui.screens.movies.MoviesConstants
 import kotlinx.coroutines.launch
@@ -65,6 +66,7 @@ private val LANDSCAPE_FOCUSED_BORDER_COLOR = Color(0xFF00D2FF)
 private val LANDSCAPE_FOCUSED_GLOW_COLOR = LANDSCAPE_FOCUSED_BORDER_COLOR.copy(alpha = 0.45f)
 private val LANDSCAPE_FOCUSED_BORDER = BorderStroke(2.dp, LANDSCAPE_FOCUSED_BORDER_COLOR)
 private val LANDSCAPE_UNFOCUSED_BORDER = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f))
+private val LANDSCAPE_LOGO_TRANSFORMATION = AutoTrimTransparentBordersTransformation()
 private val LANDSCAPE_VIGNETTE_BRUSH = Brush.verticalGradient(
     colors = listOf(
         Color.Transparent,
@@ -139,14 +141,17 @@ fun MovieLandscapeCard(
             .build()
     }
     val logoRequest = remember(movie.movieId, movie.mediaType, movie.titleLogoUrl, logoWidthPx, logoHeightPx) {
-        if (movie.titleLogoUrl.isNullOrBlank()) {
+        val logoUrl = movie.titleLogoUrl
+        if (logoUrl.isNullOrBlank()) {
             null
         } else {
+            val baseKey = PeakImageLoader.getLogoMemoryCacheKey(logoUrl, LANDSCAPE_LOGO_TRANSFORMATION.cacheKey)
             ImageRequest.Builder(context)
-                .data(movie.titleLogoUrl)
-                .memoryCacheKey("${posterKey}_logo_${logoWidthPx}x${logoHeightPx}")
-                .diskCacheKey(movie.titleLogoUrl)
+                .data(logoUrl)
+                .memoryCacheKey("${baseKey}_${logoWidthPx}x${logoHeightPx}")
+                .diskCacheKey(logoUrl)
                 .size(logoWidthPx, logoHeightPx)
+                .transformations(LANDSCAPE_LOGO_TRANSFORMATION)
                 .crossfade(false)
                 .allowHardware(true)
                 .build()
@@ -253,13 +258,16 @@ fun MovieLandscapeCard(
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             contentAlignment = Alignment.BottomStart
         ) {
-            if (logoRequest != null) {
+            var isLogoError by remember(logoRequest) { mutableStateOf(false) }
+
+            if (logoRequest != null && !isLogoError) {
                 AsyncImage(
                     model = logoRequest,
                     imageLoader = imageLoader,
                     contentDescription = movie.name,
                     contentScale = ContentScale.Fit,
                     alignment = Alignment.BottomStart,
+                    onError = { isLogoError = true },
                     modifier = Modifier
                         .height(28.dp)
                         .fillMaxWidth(0.85f)
