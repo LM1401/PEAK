@@ -21,6 +21,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
@@ -51,7 +52,8 @@ fun CollectionsRow(
     getNextRowRequester: ((Int) -> FocusRequester?)? = null,
     getPrevRowRequester: ((Int) -> FocusRequester?)? = null,
     focusMemoryManager: FocusMemoryManager? = null,
-    startPadding: Dp = HomeConstants.HOME_CONTENT_START_PADDING
+    startPadding: Dp = HomeConstants.HOME_CONTENT_START_PADDING,
+    endPadding: Dp? = null
 ) {
     val items = collectionsState.items
     if (items.isEmpty() && !collectionsState.isLoading) return
@@ -64,6 +66,10 @@ fun CollectionsRow(
     val currentOnCollectionFocused by rememberUpdatedState(onCollectionFocused)
 
     val density = LocalDensity.current
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp.dp
+    val resolvedEndPadding = endPadding ?: (
+        screenWidthDp - HomeConstants.HOME_SIDEBAR_WIDTH - com.example.peak.ui.screens.movies.MoviesConstants.COLLECTION_CARD_WIDTH - startPadding
+    ).coerceAtLeast(48.dp)
     val defaultBringIntoViewSpec = LocalBringIntoViewSpec.current
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val horizontalBringIntoViewSpec = remember(density, defaultBringIntoViewSpec, isRtl, startPadding) {
@@ -136,7 +142,7 @@ fun CollectionsRow(
                     },
                 contentPadding = PaddingValues(
                     start = startPadding,
-                    end = 48.dp,
+                    end = resolvedEndPadding,
                     top = 4.dp,
                     bottom = 4.dp
                 ),

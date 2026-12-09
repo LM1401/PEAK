@@ -24,6 +24,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.SpanStyle
@@ -40,6 +41,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.example.peak.domain.model.Movie
 import com.example.peak.ui.focus.FocusMemoryManager
+import com.example.peak.ui.screens.home.HomeConstants
 import com.example.peak.ui.screens.movies.MoviesConstants
 import com.example.peak.ui.screens.movies.Top10SectionState
 
@@ -63,7 +65,8 @@ fun Top10Row(
     getNextRowRequester: ((Int) -> FocusRequester?)? = null,
     getPrevRowRequester: ((Int) -> FocusRequester?)? = null,
     focusMemoryManager: FocusMemoryManager? = null,
-    startPadding: Dp = MoviesConstants.CONTENT_START_PADDING
+    startPadding: Dp = MoviesConstants.CONTENT_START_PADDING,
+    endPadding: Dp? = null
 ) {
     val items = top10State.items
     if (items.isEmpty() && !top10State.isLoading) return
@@ -77,6 +80,10 @@ fun Top10Row(
     val currentOnMovieClick by rememberUpdatedState(onMovieClick)
 
     val density = LocalDensity.current
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp.dp
+    val resolvedEndPadding = endPadding ?: (
+        screenWidthDp - HomeConstants.HOME_SIDEBAR_WIDTH - MoviesConstants.TOP10_ARTWORK_WIDTH - startPadding
+    ).coerceAtLeast(MoviesConstants.CONTENT_END_PADDING)
     val defaultBringIntoViewSpec = LocalBringIntoViewSpec.current
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val horizontalBringIntoViewSpec = remember(density, defaultBringIntoViewSpec, isRtl, startPadding) {
@@ -175,7 +182,7 @@ fun Top10Row(
                     },
                 contentPadding = PaddingValues(
                     start = startPadding,
-                    end = MoviesConstants.CONTENT_END_PADDING,
+                    end = resolvedEndPadding,
                     top = 4.dp,
                     bottom = 4.dp
                 ),

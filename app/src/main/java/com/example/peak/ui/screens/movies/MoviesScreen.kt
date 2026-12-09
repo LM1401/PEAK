@@ -22,6 +22,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
@@ -156,6 +157,12 @@ fun MoviesScreen(
         rows.filterNot { it.id == "movies_trending" || it.id == "movies_popular" }
     }
 
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp.dp
+    val landscapeEndPadding = remember(screenWidthDp) {
+        (screenWidthDp - HomeConstants.HOME_SIDEBAR_WIDTH - MoviesConstants.LANDSCAPE_CARD_WIDTH - MOVIES_INNER_START_PADDING)
+            .coerceAtLeast(MoviesConstants.CONTENT_END_PADDING)
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -265,6 +272,7 @@ fun MoviesScreen(
                             navFocusRequester = navFocusRequester,
                             focusMemoryManager = focusMemoryManager,
                             startPadding = MOVIES_INNER_START_PADDING,
+                            endPadding = landscapeEndPadding,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -309,6 +317,7 @@ fun MoviesScreen(
                         navFocusRequester = navFocusRequester,
                         focusMemoryManager = focusMemoryManager,
                         startPadding = MOVIES_INNER_START_PADDING,
+                        endPadding = landscapeEndPadding,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }

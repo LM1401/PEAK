@@ -60,7 +60,8 @@ fun MovieLandscapeRow(
     getNextRowRequester: ((Int) -> FocusRequester?)? = null,
     getPrevRowRequester: ((Int) -> FocusRequester?)? = null,
     focusMemoryManager: FocusMemoryManager? = null,
-    startPadding: Dp = MoviesConstants.CONTENT_START_PADDING
+    startPadding: Dp = MoviesConstants.CONTENT_START_PADDING,
+    endPadding: Dp = MoviesConstants.CONTENT_END_PADDING
 ) {
     if (movies.isEmpty()) return
 
@@ -159,7 +160,7 @@ fun MovieLandscapeRow(
                     },
                 contentPadding = PaddingValues(
                     start = startPadding,
-                    end = MoviesConstants.CONTENT_END_PADDING,
+                    end = endPadding,
                     top = 4.dp,
                     bottom = 4.dp
                 ),
