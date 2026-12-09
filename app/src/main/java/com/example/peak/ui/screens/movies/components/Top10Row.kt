@@ -1,5 +1,10 @@
 package com.example.peak.ui.screens.movies.components
 
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -7,23 +12,27 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Icon
@@ -33,13 +42,12 @@ import com.example.peak.domain.model.Movie
 import com.example.peak.ui.focus.FocusMemoryManager
 import com.example.peak.ui.screens.movies.MoviesConstants
 import com.example.peak.ui.screens.movies.Top10SectionState
-import kotlinx.coroutines.launch
 
 /**
- * Top 10 Ranked Movie Carousel (Phase 5 Target Design).
- * Renders horizontal carousel with stylized "Top 10 in the UK Today >" header,
- * deterministic FocusRequester chaining for 1-10 horizontal accessibility, and focus memory support.
+ * Top 10 Ranked Movie Carousel.
+ * Uses horizontal BringIntoViewSpec for smooth pivot scrolling and Compose focusGroup/focusRestorer.
  */
+@OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
 @Composable
 fun Top10Row(
     top10State: Top10SectionState,
@@ -47,21 +55,54 @@ fun Top10Row(
     onMovieSelected: (Movie) -> Unit,
     onMovieClick: (Movie) -> Unit,
     modifier: Modifier = Modifier,
-    isFocusedRow: Boolean = false,
-    activeMovie: Movie? = null,
+    @Suppress("UNUSED_PARAMETER") isFocusedRow: Boolean = false,
+    @Suppress("UNUSED_PARAMETER") activeMovie: Movie? = null,
     rowId: String = "movies_top10",
     navFocusRequester: FocusRequester? = null,
     getRequester: ((String, Int) -> FocusRequester)? = null,
     getNextRowRequester: ((Int) -> FocusRequester?)? = null,
     getPrevRowRequester: ((Int) -> FocusRequester?)? = null,
-    focusMemoryManager: FocusMemoryManager? = null
+    focusMemoryManager: FocusMemoryManager? = null,
+    startPadding: Dp = MoviesConstants.CONTENT_START_PADDING
 ) {
     val items = top10State.items
     if (items.isEmpty() && !top10State.isLoading) return
 
     val listState = rememberLazyListState()
-    val coroutineScope = rememberCoroutineScope()
-    val defaultRequester = remember { FocusRequester() }
+    val itemRequesters = remember(rowId) { mutableMapOf<Int, FocusRequester>() }
+    val lastFocusedIndex = remember(rowId) { mutableIntStateOf(-1) }
+
+    val currentOnMovieFocused by rememberUpdatedState(onMovieFocused)
+    val currentOnMovieSelected by rememberUpdatedState(onMovieSelected)
+    val currentOnMovieClick by rememberUpdatedState(onMovieClick)
+
+    val density = LocalDensity.current
+    val defaultBringIntoViewSpec = LocalBringIntoViewSpec.current
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val horizontalBringIntoViewSpec = remember(density, defaultBringIntoViewSpec, isRtl, startPadding) {
+        val startPx = with(density) { startPadding.roundToPx() }
+        @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+        object : BringIntoViewSpec {
+            override val scrollAnimationSpec: AnimationSpec<Float> =
+                defaultBringIntoViewSpec.scrollAnimationSpec
+
+            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+                val childSize = kotlin.math.abs(size)
+                if (isRtl) {
+                    val childSmallerThanParent = childSize <= containerSize
+                    val initialTarget = containerSize - startPx.toFloat()
+                    val targetForTrailingEdge =
+                        if (childSmallerThanParent && initialTarget < childSize) childSize else initialTarget
+                    return (offset + size) - targetForTrailingEdge
+                } else {
+                    val target = startPx.toFloat()
+                    val space = containerSize - target
+                    val leading = if (childSize <= containerSize && space < childSize) containerSize - childSize else target
+                    return offset - leading
+                }
+            }
+        }
+    }
 
     Column(
         modifier = modifier
@@ -73,7 +114,7 @@ fun Top10Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             modifier = Modifier.padding(
-                start = MoviesConstants.CONTENT_START_PADDING,
+                start = startPadding,
                 bottom = 12.dp
             )
         ) {
@@ -107,67 +148,87 @@ fun Top10Row(
         }
 
         // Horizontal Top 10 Carousel
-        LazyRow(
-            state = listState,
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(
-                start = MoviesConstants.CONTENT_START_PADDING,
-                end = MoviesConstants.CONTENT_END_PADDING,
-                top = 4.dp,
-                bottom = 4.dp
-            ),
-            horizontalArrangement = Arrangement.spacedBy(MoviesConstants.TOP10_CARD_SPACING)
-        ) {
-            itemsIndexed(
-                items = items,
-                key = { _, rankedMovie -> "${rowId}_${rankedMovie.movie.movieId}" }
-            ) { index, rankedMovie ->
-                val cardRequester = getRequester?.invoke(rowId, index) ?: defaultRequester
-                val prevCardRequester = if (index > 0) getRequester?.invoke(rowId, index - 1) else null
-                val nextCardRequester = if (index < items.size - 1) getRequester?.invoke(rowId, index + 1) else null
-
-                val upRequester = getPrevRowRequester?.invoke(index)
-                val downRequester = getNextRowRequester?.invoke(index)
-
-                Box(
-                    modifier = Modifier.height(MoviesConstants.TOP10_ARTWORK_HEIGHT),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Top10Card(
-                        rankedMovie = rankedMovie,
-                        focusRequester = cardRequester,
-                        modifier = Modifier.focusProperties {
-                            left = if (index == 0) (navFocusRequester ?: left) else (prevCardRequester ?: left)
-                            right = nextCardRequester ?: right
-                            if (upRequester != null) up = upRequester
-                            if (downRequester != null) down = downRequester
-                        },
-                        onFocus = { focusedMovie ->
-                            focusMemoryManager?.saveFocus(rowId, index.toString())
-                            coroutineScope.launch {
-                                listState.animateScrollToItem(index)
+        CompositionLocalProvider(LocalBringIntoViewSpec provides horizontalBringIntoViewSpec) {
+            LazyRow(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusGroup()
+                    .let { baseModifier ->
+                        @Suppress("DEPRECATION")
+                        baseModifier.focusRestorer {
+                            val visibleIndices = listState.layoutInfo.visibleItemsInfo
+                                .map { it.index }
+                                .filter { it in items.indices }
+                            val preferredIndex = lastFocusedIndex.intValue
+                            val targetIndex = when {
+                                preferredIndex in visibleIndices -> preferredIndex
+                                visibleIndices.isNotEmpty() -> visibleIndices.first()
+                                else -> null
                             }
-                            onMovieFocused(rowId, focusedMovie)
-                        },
-                        onClick = { clickedMovie ->
-                            onMovieSelected(clickedMovie)
-                            onMovieClick(clickedMovie)
+                            if (targetIndex != null) {
+                                itemRequesters[targetIndex] ?: FocusRequester.Default
+                            } else {
+                                FocusRequester.Default
+                            }
                         }
-                    )
+                    },
+                contentPadding = PaddingValues(
+                    start = startPadding,
+                    end = MoviesConstants.CONTENT_END_PADDING,
+                    top = 4.dp,
+                    bottom = 4.dp
+                ),
+                horizontalArrangement = Arrangement.spacedBy(20.dp)
+            ) {
+                itemsIndexed(
+                    items = items,
+                    key = { _, rankedMovie -> "${rowId}_${rankedMovie.movie.movieId}" },
+                    contentType = { _, _ -> "top10_card" }
+                ) { index, rankedMovie ->
+                    val cardRequester = remember(rowId, index, getRequester) {
+                        val requester = getRequester?.invoke(rowId, index) ?: FocusRequester()
+                        itemRequesters[index] = requester
+                        requester
+                    }
+                    val prevCardRequester = if (index > 0) getRequester?.invoke(rowId, index - 1) else null
+                    val nextCardRequester = if (index < items.size - 1) getRequester?.invoke(rowId, index + 1) else null
+
+                    val upRequester = getPrevRowRequester?.invoke(index)
+                    val downRequester = getNextRowRequester?.invoke(index)
+
+                    Box(
+                        modifier = Modifier.height(MoviesConstants.TOP10_ARTWORK_HEIGHT),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Top10Card(
+                            rankedMovie = rankedMovie,
+                            focusRequester = cardRequester,
+                            modifier = Modifier.focusProperties {
+                                if (index == 0) {
+                                    left = navFocusRequester ?: left
+                                } else if (prevCardRequester != null) {
+                                    left = prevCardRequester
+                                }
+                                if (nextCardRequester != null) {
+                                    right = nextCardRequester
+                                }
+                                if (upRequester != null) up = upRequester
+                                if (downRequester != null) down = downRequester
+                            },
+                            onFocus = { focusedMovie ->
+                                lastFocusedIndex.intValue = index
+                                focusMemoryManager?.saveFocus(rowId, index.toString())
+                                currentOnMovieFocused(rowId, focusedMovie)
+                            },
+                            onClick = { clickedMovie ->
+                                currentOnMovieSelected(clickedMovie)
+                                currentOnMovieClick(clickedMovie)
+                            }
+                        )
+                    }
                 }
             }
-        }
-
-        // Focused Movie Metadata Box (Phase 6 Target Design)
-        AnimatedVisibility(
-            visible = isFocusedRow,
-            enter = fadeIn() + expandVertically(expandFrom = Alignment.Top),
-            exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top)
-        ) {
-            FocusedMovieMetadata(
-                movie = activeMovie,
-                modifier = Modifier.fillMaxWidth()
-            )
         }
     }
 }

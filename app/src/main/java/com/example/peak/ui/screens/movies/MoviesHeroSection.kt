@@ -1,260 +1,452 @@
 package com.example.peak.ui.screens.movies
 
-import androidx.compose.animation.*
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.*
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.peak.domain.model.Movie
-import com.example.peak.ui.components.CinematicTitleView
+import com.example.peak.ui.image.AutoTrimTransparentBordersTransformation
+import com.example.peak.ui.image.PeakImageLoader
+import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.seconds
 
-private val HERO_CONTENT_WIDTH = 640.dp
+private val HERO_CARD_HEIGHT = 270.dp
+private val HERO_CARD_SHAPE = RoundedCornerShape(16.dp)
+private val HERO_CARD_BG = Color(0xFF040B16)
+private val HERO_CARD_BORDER_COLOR = Color.White.copy(alpha = 0.10f)
+private val HERO_ACCENT_COLOR = Color(0xFF00D2FF)
+private val HERO_BUTTON_SHAPE = RoundedCornerShape(20.dp)
+private val HERO_CONTENT_MAX_WIDTH = 520.dp
+private val HERO_LOGO_TRANSFORMATION = AutoTrimTransparentBordersTransformation()
 
 /**
- * Movies Hero Section UI (Phase 2 Target Design).
- * Displays large cinematic backdrop metadata, title artwork/fallback, metadata badges,
- * concise synopsis, focusable Play and More Info TV buttons, and interactive carousel indicators.
+ * Scrollable Rotating Movies Hero Spotlight Card (Item 0 of LazyColumn).
+ * Displays a 270.dp widescreen spotlight card with right-aligned backdrop dissolving smoothly
+ * into #040B16 on the left, clearlogo/title fallback, single-line metadata, 2-line synopsis,
+ * Play + Watchlist actions with #00D2FF cyan focus ring, and auto-rotation while unfocused and visible.
  */
-@OptIn(ExperimentalAnimationApi::class, ExperimentalTvMaterial3Api::class)
+@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun MoviesHeroSection(
     heroState: HeroSectionState,
     onPlayClick: (Movie?) -> Unit,
-    onMoreInfoClick: (Movie?) -> Unit,
+    onWatchlistClick: (Movie?) -> Unit,
     onSelectHeroIndex: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    isInWatchlist: Boolean = false,
+    isBillboardVisible: Boolean = true,
     playButtonFocusRequester: FocusRequester = remember { FocusRequester() },
-    moreInfoFocusRequester: FocusRequester = remember { FocusRequester() },
+    watchlistFocusRequester: FocusRequester = remember { FocusRequester() },
     navFocusRequester: FocusRequester? = null,
     onHeroFocused: (() -> Unit)? = null,
     technicalFlags: TechnicalQualityFlags = TechnicalQualityFlags()
 ) {
     val currentMovie = heroState.currentMovie
+    val currentMovieState by rememberUpdatedState(currentMovie)
+    val currentOnPlayClick by rememberUpdatedState(onPlayClick)
+    val currentOnWatchlistClick by rememberUpdatedState(onWatchlistClick)
+    val currentOnSelectHeroIndex by rememberUpdatedState(onSelectHeroIndex)
+    val currentSelectedIndex by rememberUpdatedState(heroState.selectedIndex)
 
-    key(currentMovie?.movieId ?: "hero_loading") {
-        Box(
-            modifier = modifier
-                .fillMaxWidth()
-                .wrapContentHeight(),
-            contentAlignment = Alignment.TopStart
-        ) {
-            AnimatedContent(
-                targetState = currentMovie,
-                transitionSpec = {
-                    fadeIn(animationSpec = tween(400)) togetherWith fadeOut(animationSpec = tween(250))
-                },
-                label = "MoviesHeroTransition"
-            ) { movie ->
-                if (movie != null) {
-                    Column(
-                        modifier = Modifier.width(HERO_CONTENT_WIDTH),
-                        verticalArrangement = Arrangement.Top,
-                        horizontalAlignment = Alignment.Start
-                    ) {
-                        // 1. FEATURED LABEL
-                        Text(
-                            text = "FEATURED",
-                            color = Color(0xFF51B6FF),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 2.5.sp
-                        )
+    var isHeroFocused by remember { mutableStateOf(false) }
 
-                        Spacer(modifier = Modifier.height(10.dp))
+    // Auto-advance carousel every 9s when unfocused and Item 0 is visible.
+    val featuredCount = heroState.featuredMovies.size
+    LaunchedEffect(isHeroFocused, isBillboardVisible, featuredCount) {
+        if (featuredCount <= 1 || isHeroFocused || !isBillboardVisible) return@LaunchedEffect
+        while (true) {
+            delay(9.seconds)
+            val nextIndex = (currentSelectedIndex + 1) % featuredCount
+            currentOnSelectHeroIndex(nextIndex)
+        }
+    }
 
-                        // 2. TITLE / TITLE LOGO
-                        CinematicTitleView(
-                            title = movie.name,
-                            titleLogoUrl = movie.titleLogoUrl,
-                            isEnriched = movie.isEnriched,
-                            logoSource = movie.logoSource,
-                            aspectRatio = movie.logoAspectRatio,
-                            maxHeight = 84.dp,
-                            maxWidth = 540.dp,
-                            alignment = Alignment.CenterStart
-                        )
+    val context = LocalContext.current
+    val imageLoader = remember { PeakImageLoader.getInstance(context) }
+    val density = LocalDensity.current
+    val backdropWidthPx = remember(density) { with(density) { 780.dp.roundToPx() }.coerceAtLeast(1) }
+    val backdropHeightPx = remember(density) { with(density) { HERO_CARD_HEIGHT.roundToPx() }.coerceAtLeast(1) }
+    val logoWidthPx = remember(density) { with(density) { 360.dp.roundToPx() }.coerceAtLeast(1) }
+    val logoHeightPx = remember(density) { with(density) { 58.dp.roundToPx() }.coerceAtLeast(1) }
 
-                        Spacer(modifier = Modifier.height(14.dp))
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(HERO_CARD_HEIGHT)
+            .onFocusChanged { state ->
+                isHeroFocused = state.hasFocus
+                if (state.hasFocus) {
+                    onHeroFocused?.invoke()
+                }
+            }
+            .clip(HERO_CARD_SHAPE)
+            .background(HERO_CARD_BG)
+            .border(1.dp, HERO_CARD_BORDER_COLOR, HERO_CARD_SHAPE)
+    ) {
+        // Crossfading visual layer (backdrop + logo + metadata) without tearing down action buttons
+        AnimatedContent(
+            targetState = currentMovie,
+            transitionSpec = {
+                fadeIn(animationSpec = tween(400)) togetherWith fadeOut(animationSpec = tween(250))
+            },
+            contentKey = { it?.movieId },
+            label = "MoviesHeroSpotlightTransition",
+            modifier = Modifier.fillMaxSize()
+        ) { movie ->
+            if (movie != null) {
+                HeroSpotlightSlide(
+                    movie = movie,
+                    imageLoader = imageLoader,
+                    backdropWidthPx = backdropWidthPx,
+                    backdropHeightPx = backdropHeightPx,
+                    logoWidthPx = logoWidthPx,
+                    logoHeightPx = logoHeightPx,
+                    technicalFlags = technicalFlags
+                )
+            } else if (heroState.isLoading) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 28.dp, vertical = 22.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    Text(
+                        text = "Loading Featured Movies...",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White.copy(alpha = 0.5f)
+                    )
+                }
+            }
+        }
 
-                        // 3. METADATA ROW & TECHNICAL BADGES
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            // Year
-                            if (movie.year.isNotBlank()) {
-                                Text(
-                                    text = movie.year,
-                                    color = Color.White.copy(alpha = 0.85f),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Medium
-                                )
+        // Stable bottom action bar (Play + Watchlist + Pagination Dots)
+        if (currentMovie != null) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .padding(horizontal = 28.dp, vertical = 20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    MoviesHeroButton(
+                        text = "Play",
+                        icon = Icons.Default.PlayArrow,
+                        isPrimary = true,
+                        onClick = { currentOnPlayClick(currentMovieState) },
+                        focusRequester = playButtonFocusRequester,
+                        modifier = Modifier.focusProperties {
+                            if (navFocusRequester != null) {
+                                left = navFocusRequester
                             }
-
-                            // Runtime / Duration
-                            if (movie.duration.isNotBlank()) {
-                                if (movie.year.isNotBlank()) {
-                                    Text(text = "•", color = Color.White.copy(alpha = 0.3f))
-                                }
-                                Text(
-                                    text = movie.duration,
-                                    color = Color.White.copy(alpha = 0.85f),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
-
-                            // Rating
-                            if (movie.rating.isNotBlank()) {
-                                Text(text = "•", color = Color.White.copy(alpha = 0.3f))
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Star,
-                                        contentDescription = null,
-                                        tint = Color(0xFFFFC107),
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Text(
-                                        text = movie.rating,
-                                        color = Color.White.copy(alpha = 0.9f),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-
-                            // Technical Badges (Only displayed when confirmed)
-                            if (technicalFlags.has4k) {
-                                TechnicalBadge(text = "4K")
-                            }
-                            if (technicalFlags.hasHdr) {
-                                TechnicalBadge(text = "HDR")
-                            }
-                            if (technicalFlags.hasDolbyVision) {
-                                TechnicalBadge(text = "Dolby Vision")
-                            }
-                            if (technicalFlags.hasDolbyAtmos) {
-                                TechnicalBadge(text = "Dolby Atmos")
-                            }
+                            right = watchlistFocusRequester
                         }
+                    )
 
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        // 4. SYNOPSIS
-                        if (movie.description.isNotBlank()) {
-                            Text(
-                                text = movie.description,
-                                color = Color.White.copy(alpha = 0.75f),
-                                style = MaterialTheme.typography.bodyMedium,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis,
-                                lineHeight = 22.sp,
-                                modifier = Modifier.fillMaxWidth(0.92f)
-                            )
-                            Spacer(modifier = Modifier.height(20.dp))
+                    MoviesHeroButton(
+                        text = if (isInWatchlist) "In Watchlist" else "Watchlist",
+                        icon = if (isInWatchlist) Icons.Default.Check else Icons.Default.Add,
+                        isPrimary = false,
+                        onClick = { currentOnWatchlistClick(currentMovieState) },
+                        focusRequester = watchlistFocusRequester,
+                        modifier = Modifier.focusProperties {
+                            left = playButtonFocusRequester
                         }
+                    )
+                }
 
-                        // 5. ACTION BUTTONS & CAROUSEL PAGINATION
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            // Buttons Group
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                // PLAY BUTTON (Primary)
-                                MoviesHeroButton(
-                                    text = "Play",
-                                    icon = Icons.Default.PlayArrow,
-                                    isPrimary = true,
-                                    onClick = { onPlayClick(movie) },
-                                    focusRequester = playButtonFocusRequester,
-                                    onFocus = onHeroFocused,
-                                    modifier = Modifier.focusProperties {
-                                        if (navFocusRequester != null) {
-                                            left = navFocusRequester
-                                        }
-                                        right = moreInfoFocusRequester
-                                    }
-                                )
-
-                                // MORE INFO BUTTON (Secondary)
-                                MoviesHeroButton(
-                                    text = "More Info",
-                                    icon = Icons.Outlined.Info,
-                                    isPrimary = false,
-                                    onClick = { onMoreInfoClick(movie) },
-                                    focusRequester = moreInfoFocusRequester,
-                                    onFocus = onHeroFocused,
-                                    modifier = Modifier.focusProperties {
-                                        left = playButtonFocusRequester
-                                    }
-                                )
-                            }
-
-                            // Carousel Pagination Indicators
-                            if (heroState.featuredMovies.size > 1) {
-                                HeroPaginationDots(
-                                    count = heroState.featuredMovies.size,
-                                    selectedIndex = heroState.selectedIndex,
-                                    onSelectIndex = onSelectHeroIndex,
-                                    modifier = Modifier.padding(end = 24.dp)
-                                )
-                            }
-                        }
-                    }
-                } else if (heroState.isLoading) {
-                    // Loading Placeholder
-                    Box(
-                        modifier = Modifier
-                            .width(HERO_CONTENT_WIDTH)
-                            .height(260.dp),
-                        contentAlignment = Alignment.CenterStart
-                    ) {
-                        Text(
-                            text = "Loading Featured Movies...",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = Color.White.copy(alpha = 0.5f)
-                        )
-                    }
+                if (heroState.featuredMovies.size > 1) {
+                    HeroPaginationDots(
+                        count = heroState.featuredMovies.size,
+                        selectedIndex = heroState.selectedIndex,
+                        onSelectIndex = { idx -> currentOnSelectHeroIndex(idx) }
+                    )
                 }
             }
         }
     }
 }
 
+@Composable
+private fun HeroSpotlightSlide(
+    movie: Movie,
+    imageLoader: coil.ImageLoader,
+    backdropWidthPx: Int,
+    backdropHeightPx: Int,
+    logoWidthPx: Int,
+    logoHeightPx: Int,
+    technicalFlags: TechnicalQualityFlags
+) {
+    val context = LocalContext.current
+    val backdropUrl = movie.backdropUrl.ifBlank { movie.imageUrl }
+    val backdropKey = remember(movie.movieId, movie.mediaType, backdropUrl, backdropWidthPx, backdropHeightPx) {
+        "${movie.mediaType.name}_${movie.movieId}_hero_${backdropWidthPx}x${backdropHeightPx}"
+    }
+    val backdropRequest = remember(backdropUrl, backdropKey, backdropWidthPx, backdropHeightPx) {
+        ImageRequest.Builder(context)
+            .data(backdropUrl)
+            .memoryCacheKey(backdropKey)
+            .diskCacheKey("${movie.mediaType.name}_${movie.movieId}_backdrop")
+            .size(backdropWidthPx, backdropHeightPx)
+            .crossfade(false)
+            .allowHardware(true)
+            .build()
+    }
+
+    var isLogoError by remember(movie.titleLogoUrl, movie.movieId) { mutableStateOf(false) }
+    val logoRequest = remember(movie.titleLogoUrl, movie.movieId, logoWidthPx, logoHeightPx) {
+        val url = movie.titleLogoUrl
+        if (url.isNullOrBlank()) {
+            null
+        } else {
+            val memoryKey = PeakImageLoader.getLogoMemoryCacheKey(url, HERO_LOGO_TRANSFORMATION.cacheKey)
+            ImageRequest.Builder(context)
+                .data(url)
+                .memoryCacheKey("${memoryKey}_${logoWidthPx}x${logoHeightPx}")
+                .diskCacheKey(url)
+                .size(logoWidthPx, logoHeightPx)
+                .transformations(HERO_LOGO_TRANSFORMATION)
+                .crossfade(false)
+                .allowHardware(true)
+                .build()
+        }
+    }
+
+    val metadataLine = remember(movie.year, movie.duration, movie.genres) {
+        val primaryGenres = movie.genres
+            .split(",")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .take(2)
+            .joinToString(", ")
+        listOf(movie.year, movie.duration, primaryGenres)
+            .filter { it.isNotBlank() }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Right-aligned widescreen backdrop
+        if (backdropUrl.isNotBlank()) {
+            AsyncImage(
+                model = backdropRequest,
+                imageLoader = imageLoader,
+                contentDescription = movie.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .fillMaxWidth(0.74f)
+                    .fillMaxHeight()
+            )
+        }
+
+        // Cached horizontal + subtle bottom vignette dissolving cleanly into #040B16 on the left
+        Spacer(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val horizontalDissolve = Brush.horizontalGradient(
+                        0.0f to HERO_CARD_BG,
+                        0.36f to HERO_CARD_BG,
+                        0.56f to HERO_CARD_BG.copy(alpha = 0.72f),
+                        0.78f to HERO_CARD_BG.copy(alpha = 0.22f),
+                        1.0f to Color.Transparent,
+                        startX = 0f,
+                        endX = size.width
+                    )
+                    val bottomVignette = Brush.verticalGradient(
+                        0.0f to Color.Transparent,
+                        0.62f to Color.Transparent,
+                        1.0f to HERO_CARD_BG.copy(alpha = 0.78f),
+                        startY = 0f,
+                        endY = size.height
+                    )
+                    onDrawBehind {
+                        drawRect(brush = horizontalDissolve)
+                        drawRect(brush = bottomVignette)
+                    }
+                }
+        )
+
+        // Left metadata stack
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .widthIn(max = HERO_CONTENT_MAX_WIDTH)
+                .padding(start = 28.dp, top = 20.dp, end = 24.dp),
+            verticalArrangement = Arrangement.Top,
+            horizontalAlignment = Alignment.Start
+        ) {
+            Text(
+                text = "FEATURED",
+                color = HERO_ACCENT_COLOR,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 2.4.sp
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            if (logoRequest != null && !isLogoError) {
+                AsyncImage(
+                    model = logoRequest,
+                    imageLoader = imageLoader,
+                    contentDescription = movie.name,
+                    contentScale = ContentScale.Fit,
+                    alignment = Alignment.CenterStart,
+                    onError = { isLogoError = true },
+                    modifier = Modifier
+                        .heightIn(max = 58.dp)
+                        .widthIn(max = 360.dp)
+                )
+            } else {
+                Text(
+                    text = movie.name,
+                    color = Color.White,
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Single-line metadata row (Year • Runtime • ★ Rating • Genre)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                var hasPreviousSegment = false
+
+                if (movie.year.isNotBlank()) {
+                    Text(
+                        text = movie.year,
+                        color = Color.White.copy(alpha = 0.88f),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1
+                    )
+                    hasPreviousSegment = true
+                }
+
+                if (movie.duration.isNotBlank()) {
+                    if (hasPreviousSegment) {
+                        Text(text = "•", color = Color.White.copy(alpha = 0.35f))
+                    }
+                    Text(
+                        text = movie.duration,
+                        color = Color.White.copy(alpha = 0.88f),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1
+                    )
+                    hasPreviousSegment = true
+                }
+
+                if (movie.rating.isNotBlank()) {
+                    if (hasPreviousSegment) {
+                        Text(text = "•", color = Color.White.copy(alpha = 0.35f))
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Star,
+                            contentDescription = null,
+                            tint = Color(0xFFFFC107),
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = movie.rating,
+                            color = Color.White.copy(alpha = 0.92f),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                    hasPreviousSegment = true
+                }
+
+                val genresLabel = metadataLine.lastOrNull()
+                    ?.takeIf { it != movie.year && it != movie.duration }
+                if (!genresLabel.isNullOrBlank()) {
+                    if (hasPreviousSegment) {
+                        Text(text = "•", color = Color.White.copy(alpha = 0.35f))
+                    }
+                    Text(
+                        text = genresLabel,
+                        color = Color.White.copy(alpha = 0.82f),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                }
+
+                if (technicalFlags.has4k) TechnicalBadge(text = "4K")
+                if (technicalFlags.hasHdr) TechnicalBadge(text = "HDR")
+                if (technicalFlags.hasDolbyVision) TechnicalBadge(text = "Dolby Vision")
+                if (technicalFlags.hasDolbyAtmos) TechnicalBadge(text = "Dolby Atmos")
+            }
+
+            if (movie.description.isNotBlank()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = movie.description,
+                    color = Color.White.copy(alpha = 0.76f),
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    lineHeight = 20.sp
+                )
+            }
+        }
+    }
+}
+
 /**
- * TV Focusable Action Button for Hero Section.
+ * TV Focusable Action Button for Hero Spotlight Card with #00D2FF cyan focus ring.
  */
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -264,28 +456,35 @@ private fun MoviesHeroButton(
     isPrimary: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    focusRequester: FocusRequester = remember { FocusRequester() },
-    onFocus: (() -> Unit)? = null
+    focusRequester: FocusRequester = remember { FocusRequester() }
 ) {
     Button(
         onClick = onClick,
         modifier = modifier
-            .height(42.dp)
-            .focusRequester(focusRequester)
-            .onFocusChanged { state ->
-                if (state.isFocused) {
-                    onFocus?.invoke()
-                }
-            },
+            .height(40.dp)
+            .focusRequester(focusRequester),
         colors = ButtonDefaults.colors(
-            containerColor = if (isPrimary) Color(0xFFD6E8FF) else Color.White.copy(alpha = 0.12f),
+            containerColor = if (isPrimary) Color(0xFFD6E8FF) else Color.White.copy(alpha = 0.14f),
             contentColor = if (isPrimary) Color(0xFF040B16) else Color.White,
-            focusedContainerColor = Color.White,
-            focusedContentColor = Color(0xFF040B16)
+            focusedContainerColor = if (isPrimary) Color.White else Color(0xFF0B1C30),
+            focusedContentColor = if (isPrimary) Color(0xFF040B16) else Color.White
+        ),
+        border = ButtonDefaults.border(
+            border = Border(
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (isPrimary) Color.Transparent else Color.White.copy(alpha = 0.22f)
+                ),
+                shape = HERO_BUTTON_SHAPE
+            ),
+            focusedBorder = Border(
+                border = BorderStroke(2.dp, HERO_ACCENT_COLOR),
+                shape = HERO_BUTTON_SHAPE
+            )
         ),
         scale = ButtonDefaults.scale(focusedScale = 1.05f),
-        shape = ButtonDefaults.shape(RoundedCornerShape(21.dp)),
-        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp)
+        shape = ButtonDefaults.shape(HERO_BUTTON_SHAPE),
+        contentPadding = PaddingValues(horizontal = 22.dp, vertical = 8.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -294,12 +493,13 @@ private fun MoviesHeroButton(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(18.dp)
             )
             Text(
                 text = text,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
             )
         }
     }
@@ -312,7 +512,6 @@ private fun MoviesHeroButton(
 private fun TechnicalBadge(text: String) {
     Box(
         modifier = Modifier
-            .padding(horizontal = 2.dp)
             .border(1.dp, Color.White.copy(alpha = 0.3f), RoundedCornerShape(4.dp))
             .background(Color.White.copy(alpha = 0.15f), RoundedCornerShape(4.dp))
             .padding(horizontal = 6.dp, vertical = 2.dp)
@@ -327,7 +526,7 @@ private fun TechnicalBadge(text: String) {
 }
 
 /**
- * Interactive Hero Carousel Pagination Indicators.
+ * Lightweight Hero Carousel Pagination Indicators (zero per-dot animations).
  */
 @Composable
 private fun HeroPaginationDots(
@@ -336,36 +535,23 @@ private fun HeroPaginationDots(
     onSelectIndex: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val activeColor = HERO_ACCENT_COLOR
+    val inactiveColor = Color.White.copy(alpha = 0.32f)
+
     Row(
         modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         repeat(count) { index ->
             val isSelected = index == selectedIndex
-            val width by animateDpAsState(
-                targetValue = if (isSelected) 10.dp else 6.dp,
-                animationSpec = tween(300),
-                label = "DotWidth"
-            )
-            val height by animateDpAsState(
-                targetValue = if (isSelected) 10.dp else 6.dp,
-                animationSpec = tween(300),
-                label = "DotHeight"
-            )
-            val color by animateColorAsState(
-                targetValue = if (isSelected) Color.White else Color.White.copy(alpha = 0.35f),
-                animationSpec = tween(300),
-                label = "DotColor"
-            )
-
             Box(
                 modifier = Modifier
-                    .size(width = width, height = height)
+                    .size(width = if (isSelected) 18.dp else 6.dp, height = 5.dp)
                     .clip(CircleShape)
-                    .background(color)
+                    .background(if (isSelected) activeColor else inactiveColor)
                     .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
+                        interactionSource = null,
                         indication = null
                     ) { onSelectIndex(index) }
             )

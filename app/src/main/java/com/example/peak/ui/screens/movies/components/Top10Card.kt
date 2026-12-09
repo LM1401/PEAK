@@ -117,43 +117,40 @@ fun Top10Card(
         label = "Top10CardZIndex"
     )
 
-    val glowBlurRadiusPx = with(LocalDensity.current) { 16.dp.toPx() }
+    val density = LocalDensity.current
+    val glowBlurRadiusPx = remember(density) { with(density) { 16.dp.toPx() } }
+    val artworkWidthPx = remember(density) { with(density) { MoviesConstants.TOP10_ARTWORK_WIDTH.roundToPx() }.coerceAtLeast(1) }
+    val artworkHeightPx = remember(density) { with(density) { MoviesConstants.TOP10_ARTWORK_HEIGHT.roundToPx() }.coerceAtLeast(1) }
+    val logoWidthPx = remember(density) { with(density) { 120.dp.roundToPx() }.coerceAtLeast(1) }
+    val logoHeightPx = remember(density) { with(density) { 22.dp.roundToPx() }.coerceAtLeast(1) }
     val showGlow = isFocused && !isPressed && glowBlurRadiusPx > 0f
     val borderStroke = if (isFocused || isPressed) TOP10_FOCUSED_BORDER else TOP10_UNFOCUSED_BORDER
 
     val posterKey = remember(movie.movieId, movie.mediaType) {
         "${movie.mediaType.name}_${movie.movieId}"
     }
-    val posterRequest = remember(movie.movieId, movie.mediaType, movie.imageUrl) {
+    val artworkUrl = movie.backdropUrl.ifBlank { movie.imageUrl }
+    val artworkCacheKey = if (movie.backdropUrl.isNotBlank()) "${posterKey}_backdrop" else posterKey
+    val artworkRequest = remember(movie.movieId, movie.mediaType, artworkUrl, artworkWidthPx, artworkHeightPx) {
         ImageRequest.Builder(context)
-            .data(movie.imageUrl)
-            .memoryCacheKey(posterKey)
-            .diskCacheKey(posterKey)
-            .crossfade(true)
+            .data(artworkUrl)
+            .memoryCacheKey("${artworkCacheKey}_${artworkWidthPx}x${artworkHeightPx}")
+            .diskCacheKey(artworkCacheKey)
+            .size(artworkWidthPx, artworkHeightPx)
+            .crossfade(false)
             .allowHardware(true)
             .build()
     }
-    val backdropRequest = remember(movie.movieId, movie.mediaType, movie.backdropUrl) {
-        if (movie.backdropUrl.isBlank()) {
-            null
-        } else {
-            val backdropKey = "${posterKey}_backdrop"
-            ImageRequest.Builder(context)
-                .data(movie.backdropUrl)
-                .memoryCacheKey(backdropKey)
-                .diskCacheKey(backdropKey)
-                .crossfade(true)
-                .allowHardware(true)
-                .build()
-        }
-    }
-    val logoRequest = remember(movie.movieId, movie.mediaType, movie.titleLogoUrl) {
+    val logoRequest = remember(movie.movieId, movie.mediaType, movie.titleLogoUrl, logoWidthPx, logoHeightPx) {
         if (movie.titleLogoUrl.isNullOrBlank()) {
             null
         } else {
             ImageRequest.Builder(context)
                 .data(movie.titleLogoUrl)
-                .crossfade(true)
+                .memoryCacheKey("${posterKey}_logo_${logoWidthPx}x${logoHeightPx}")
+                .diskCacheKey(movie.titleLogoUrl)
+                .size(logoWidthPx, logoHeightPx)
+                .crossfade(false)
                 .allowHardware(true)
                 .build()
         }
@@ -236,25 +233,14 @@ fun Top10Card(
                 clip = true
             }
     ) {
-        // 1. 16:9 POSTER BASE LAYER
+        // 1. 16:9 ARTWORK LAYER (Single AsyncImage: backdropUrl preferred, imageUrl fallback)
         AsyncImage(
-            model = posterRequest,
+            model = artworkRequest,
             imageLoader = imageLoader,
             contentDescription = movie.name,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
         )
-
-        // 2. 16:9 BACKDROP TOP LAYER
-        if (backdropRequest != null) {
-            AsyncImage(
-                model = backdropRequest,
-                imageLoader = imageLoader,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
 
         // 3. BOTTOM GRADIENT VIGNETTE
         Box(

@@ -27,7 +27,10 @@ class MoviesViewModel(
     private val _uiState = MutableStateFlow(MoviesUiState())
     val uiState: StateFlow<MoviesUiState> = _uiState.asStateFlow()
 
-    // Tracks API category rows as they arrive asynchronously
+    // Raw fetched API rows before cross-row deduplication
+    private val _rawRowsMap = MutableStateFlow<Map<String, Row>>(emptyMap())
+
+    // Tracks deduplicated API category rows as they arrive asynchronously
     private val _apiRowsMap = MutableStateFlow<Map<String, Row>>(emptyMap())
 
     val rows = _apiRowsMap.map { map ->
@@ -108,12 +111,9 @@ class MoviesViewModel(
         // 1. PRIMARY: Trending Movies (drives Hero, Trending Row, and initial focus)
         viewModelScope.launch {
             repository.getTrendingMovies().onSuccess { movies ->
-                updateRow("movies_trending", "Trending Movies", movies)
-                
                 val featuredList = movies.take(7)
                 _uiState.update { current ->
                     current.copy(
-                        trendingState = SectionState(items = movies, isLoading = false),
                         heroState = HeroSectionState(
                             featuredMovies = featuredList,
                             selectedIndex = 0,
@@ -121,13 +121,12 @@ class MoviesViewModel(
                         )
                     )
                 }
+                updateRow("movies_trending", "Trending Movies", movies)
 
                 if (featuredList.isNotEmpty()) {
                     val first = featuredList[0]
                     val cached = repository.getCachedMedia(first.movieId, first.mediaType)
-                    if (cached != null && cached.isFullyEnriched) {
-                        // Already enriched
-                    } else {
+                    if (cached == null || !cached.isFullyEnriched) {
                         enrichFeaturedMovie(first)
                     }
                 }
@@ -145,20 +144,6 @@ class MoviesViewModel(
         viewModelScope.launch {
             repository.getMovies(MovieListType.POPULAR).onSuccess { movies ->
                 updateRow("movies_popular", "Popular Movies", movies)
-                
-                val top10Items = movies.take(10).mapIndexed { index, movie ->
-                    RankedMovie(rank = index + 1, movie = movie)
-                }
-
-                _uiState.update { current ->
-                    current.copy(
-                        top10State = Top10SectionState(
-                            title = "Top 10 in the UK Today",
-                            items = top10Items,
-                            isLoading = false
-                        )
-                    )
-                }
             }.onFailure { error ->
                 _uiState.update { current ->
                     current.copy(
@@ -234,22 +219,16 @@ class MoviesViewModel(
 
     private fun updateRow(id: String, title: String, movies: List<Movie>) {
         if (movies.isEmpty()) return
-        val cachedMovies = movies.take(20).map { m -> repository.getCachedMedia(m.movieId, m.mediaType) ?: m }
+        val cachedMovies = movies.map { m -> repository.getCachedMedia(m.movieId, m.mediaType) ?: m }
         val newRow = Row(id, title, cachedMovies)
-        _apiRowsMap.update { current ->
+        val updatedRaw = _rawRowsMap.updateAndGet { current ->
             current + (id to newRow)
         }
-        _uiState.update { current ->
-            val updatedList = current.categoryRows.filterNot { it.id == id } + newRow
-            current.copy(
-                categoryRows = updatedList,
-                rows = updatedList
-            )
-        }
+        recomputeDisplayedRows(updatedRaw)
     }
 
     private fun updateRowMovie(movie: Movie) {
-        _apiRowsMap.update { currentMap ->
+        val updatedRaw = _rawRowsMap.updateAndGet { currentMap ->
             currentMap.mapValues { (_, row) ->
                 val updatedMovies = row.movies.map { m ->
                     if (m.movieId == movie.movieId && m.mediaType == movie.mediaType) {
@@ -259,6 +238,7 @@ class MoviesViewModel(
                 row.copy(movies = updatedMovies)
             }
         }
+        recomputeDisplayedRows(updatedRaw)
 
         _uiState.update { current ->
             val currentFeatured = current.heroState.featuredMovies.toMutableList()
@@ -270,19 +250,93 @@ class MoviesViewModel(
                 }
             }
 
-            val updatedCategoryRows = current.categoryRows.map { row ->
-                val updatedMovies = row.movies.map { m ->
-                    if (m.movieId == movie.movieId && m.mediaType == movie.mediaType) {
-                        repository.getCachedMedia(m.movieId, m.mediaType) ?: movie
-                    } else m
-                }
-                row.copy(movies = updatedMovies)
+            if (changed) {
+                current.copy(heroState = current.heroState.copy(featuredMovies = currentFeatured))
+            } else {
+                current
             }
+        }
+    }
 
+    private fun recomputeDisplayedRows(rawMap: Map<String, Row>) {
+        val rawPopular = rawMap["movies_popular"]?.movies.orEmpty()
+        val top10Movies = rawPopular.take(10)
+        val top10Ids = top10Movies.mapTo(mutableSetOf()) { it.movieId }
+
+        val rawTrending = rawMap["movies_trending"]?.movies.orEmpty()
+        val dedupedTrending = (if (top10Ids.isNotEmpty()) {
+            rawTrending.filterNot { it.movieId in top10Ids }
+        } else {
+            rawTrending
+        }).take(20)
+        val trendingIds = dedupedTrending.mapTo(mutableSetOf()) { it.movieId }
+
+        val dedupedMap = LinkedHashMap<String, Row>()
+        rawMap["movies_trending"]?.let { row ->
+            dedupedMap["movies_trending"] = row.copy(movies = dedupedTrending)
+        }
+        rawMap["movies_popular"]?.let { row ->
+            dedupedMap["movies_popular"] = row.copy(movies = top10Movies)
+        }
+
+        val heroAndTopIds = top10Ids + trendingIds
+        var prevRowIds: Set<String> = heroAndTopIds
+
+        val lowerOrder = listOf(
+            "movies_now_playing",
+            "movies_top_rated",
+            "movies_action",
+            "movies_comedy",
+            "movies_scifi",
+            "movies_horror",
+            "movies_thriller"
+        )
+
+        for (rowId in lowerOrder) {
+            val rawRow = rawMap[rowId] ?: continue
+            val exclusion = if (rowId == "movies_now_playing") {
+                heroAndTopIds
+            } else {
+                prevRowIds + top10Ids
+            }
+            val filtered = rawRow.movies.filterNot { it.movieId in exclusion }
+            val finalMovies = when {
+                filtered.size >= 6 -> filtered
+                rowId != "movies_now_playing" -> {
+                    val adjOnly = rawRow.movies.filterNot { it.movieId in prevRowIds }
+                    if (adjOnly.size >= 6) adjOnly else rawRow.movies
+                }
+                else -> filtered.ifEmpty { rawRow.movies.filterNot { it.movieId in top10Ids } }
+            }.take(20)
+
+            dedupedMap[rowId] = rawRow.copy(movies = finalMovies)
+            prevRowIds = finalMovies.mapTo(mutableSetOf()) { it.movieId }
+        }
+
+        _apiRowsMap.value = dedupedMap
+        val orderedList = listOf(
+            "movies_trending", "movies_popular", "movies_now_playing",
+            "movies_top_rated", "movies_action", "movies_comedy",
+            "movies_scifi", "movies_horror", "movies_thriller"
+        ).mapNotNull { dedupedMap[it] }
+
+        _uiState.update { current ->
+            val top10Items = top10Movies.mapIndexed { index, movie ->
+                RankedMovie(rank = index + 1, movie = movie)
+            }
             current.copy(
-                heroState = if (changed) current.heroState.copy(featuredMovies = currentFeatured) else current.heroState,
-                categoryRows = updatedCategoryRows,
-                rows = updatedCategoryRows
+                trendingState = if (rawMap.containsKey("movies_trending")) {
+                    SectionState(items = dedupedTrending, isLoading = false)
+                } else {
+                    current.trendingState
+                },
+                top10State = if (rawMap.containsKey("movies_popular")) {
+                    current.top10State.copy(items = top10Items, isLoading = false)
+                } else {
+                    current.top10State
+                },
+                categoryRows = orderedList,
+                rows = orderedList
             )
         }
     }
