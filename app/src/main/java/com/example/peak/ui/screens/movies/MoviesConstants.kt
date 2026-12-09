@@ -27,6 +27,25 @@ object MoviesConstants {
     val TOP10_ARTWORK_HEIGHT = 107.dp
     val TOP10_CARD_SPACING = 16.dp
 
+    // Phase 2 Mixed Card Variations Geometry
+    val THEATRICAL_POSTER_WIDTH = 135.dp
+    val THEATRICAL_POSTER_HEIGHT = 202.dp
+    val THEATRICAL_POSTER_CORNER_RADIUS = 12.dp
+
+    val STUDIO_HUB_WIDTH = 156.dp
+    val STUDIO_HUB_HEIGHT = 76.dp
+    val STUDIO_HUB_CORNER_RADIUS = 12.dp
+
+    val SPOTLIGHT_CARD_WIDTH = 300.dp
+    val SPOTLIGHT_CARD_HEIGHT = 135.dp
+    val SPOTLIGHT_CARD_CORNER_RADIUS = 12.dp
+
+    val DOUBLE_FEATURE_CARD_WIDTH = 280.dp
+    val DOUBLE_FEATURE_CARD_HEIGHT = 150.dp
+    val DOUBLE_FEATURE_CARD_CORNER_RADIUS = 12.dp
+
+    val PHASE2_CARD_SPACING = 20.dp
+
     // Slot Height for Movies TvCameraSystem
     val MOVIES_ROW_SLOT_HEIGHT = 180.dp
 }

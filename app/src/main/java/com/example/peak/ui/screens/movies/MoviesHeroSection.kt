@@ -1,5 +1,6 @@
 package com.example.peak.ui.screens.movies
 
+import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -9,10 +10,15 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
@@ -28,10 +34,19 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -53,14 +68,18 @@ private val HERO_ACCENT_COLOR = Color(0xFF00D2FF)
 private val HERO_BUTTON_SHAPE = RoundedCornerShape(20.dp)
 private val HERO_CONTENT_MAX_WIDTH = 520.dp
 private val HERO_LOGO_TRANSFORMATION = AutoTrimTransparentBordersTransformation()
+private val SELECT_KEY_CODES = intArrayOf(
+    AndroidKeyEvent.KEYCODE_DPAD_CENTER,
+    AndroidKeyEvent.KEYCODE_ENTER,
+    AndroidKeyEvent.KEYCODE_NUMPAD_ENTER
+)
 
 /**
  * Scrollable Rotating Movies Hero Spotlight Card (Item 0 of LazyColumn).
- * Displays a 270.dp widescreen spotlight card with right-aligned backdrop dissolving smoothly
- * into #040B16 on the left, clearlogo/title fallback, single-line metadata, 2-line synopsis,
- * Play + Watchlist actions with #00D2FF cyan focus ring, and auto-rotation while unfocused and visible.
+ * Supports 8s auto-rotation (reset on manual changes), manual cycling via D-pad Right
+ * on + Watchlist and < / > chevron buttons, #00D2FF cyan focus rings, and non-tearing
+ * AnimatedContent scoped solely to backdrop/metadata.
  */
-@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun MoviesHeroSection(
     heroState: HeroSectionState,
@@ -83,14 +102,18 @@ fun MoviesHeroSection(
     val currentOnSelectHeroIndex by rememberUpdatedState(onSelectHeroIndex)
     val currentSelectedIndex by rememberUpdatedState(heroState.selectedIndex)
 
-    var isHeroFocused by remember { mutableStateOf(false) }
+    val prevChevronFocusRequester = remember { FocusRequester() }
+    val nextChevronFocusRequester = remember { FocusRequester() }
 
-    // Auto-advance carousel every 9s when unfocused and Item 0 is visible.
+    var isHeroFocused by remember { mutableStateOf(false) }
+    var manualCycleTrigger by remember { mutableIntStateOf(0) }
+
+    // Auto-advance carousel every 8s when unfocused and Item 0 is visible; reset timer on manual cycle.
     val featuredCount = heroState.featuredMovies.size
-    LaunchedEffect(isHeroFocused, isBillboardVisible, featuredCount) {
+    LaunchedEffect(isHeroFocused, isBillboardVisible, featuredCount, manualCycleTrigger) {
         if (featuredCount <= 1 || isHeroFocused || !isBillboardVisible) return@LaunchedEffect
         while (true) {
-            delay(9.seconds)
+            delay(8.seconds)
             val nextIndex = (currentSelectedIndex + 1) % featuredCount
             currentOnSelectHeroIndex(nextIndex)
         }
@@ -154,7 +177,7 @@ fun MoviesHeroSection(
             }
         }
 
-        // Stable bottom action bar (Play + Watchlist + Pagination Dots)
+        // Stable bottom action bar (Play + Watchlist + < Dots >)
         if (currentMovie != null) {
             Row(
                 modifier = Modifier
@@ -188,21 +211,133 @@ fun MoviesHeroSection(
                         isPrimary = false,
                         onClick = { currentOnWatchlistClick(currentMovieState) },
                         focusRequester = watchlistFocusRequester,
-                        modifier = Modifier.focusProperties {
-                            left = playButtonFocusRequester
-                        }
+                        modifier = Modifier
+                            .focusProperties {
+                                left = playButtonFocusRequester
+                            }
+                            .onPreviewKeyEvent { keyEvent ->
+                                if (keyEvent.type == KeyEventType.KeyDown &&
+                                    keyEvent.key == Key.DirectionRight &&
+                                    featuredCount > 1
+                                ) {
+                                    manualCycleTrigger++
+                                    val nextIndex = (currentSelectedIndex + 1) % featuredCount
+                                    currentOnSelectHeroIndex(nextIndex)
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
                     )
                 }
 
-                if (heroState.featuredMovies.size > 1) {
-                    HeroPaginationDots(
-                        count = heroState.featuredMovies.size,
-                        selectedIndex = heroState.selectedIndex,
-                        onSelectIndex = { idx -> currentOnSelectHeroIndex(idx) }
-                    )
+                if (featuredCount > 1) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        HeroCycleChevronButton(
+                            icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                            contentDescription = "Previous featured movie",
+                            focusRequester = prevChevronFocusRequester,
+                            onClick = {
+                                manualCycleTrigger++
+                                val prevIndex = (currentSelectedIndex - 1 + featuredCount) % featuredCount
+                                currentOnSelectHeroIndex(prevIndex)
+                            },
+                            modifier = Modifier.focusProperties {
+                                left = watchlistFocusRequester
+                                right = nextChevronFocusRequester
+                            }
+                        )
+
+                        HeroPaginationDots(
+                            count = featuredCount,
+                            selectedIndex = heroState.selectedIndex,
+                            onSelectIndex = { idx ->
+                                manualCycleTrigger++
+                                currentOnSelectHeroIndex(idx)
+                            }
+                        )
+
+                        HeroCycleChevronButton(
+                            icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = "Next featured movie",
+                            focusRequester = nextChevronFocusRequester,
+                            onClick = {
+                                manualCycleTrigger++
+                                val nextIndex = (currentSelectedIndex + 1) % featuredCount
+                                currentOnSelectHeroIndex(nextIndex)
+                            },
+                            modifier = Modifier.focusProperties {
+                                left = prevChevronFocusRequester
+                            }
+                        )
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun HeroCycleChevronButton(
+    icon: ImageVector,
+    contentDescription: String,
+    focusRequester: FocusRequester,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val currentOnClick by rememberUpdatedState(onClick)
+    val interactionSource = remember { MutableInteractionSource() }
+    val isFocused by interactionSource.collectIsFocusedAsState()
+
+    Box(
+        modifier = modifier
+            .size(26.dp)
+            .focusRequester(focusRequester)
+            .graphicsLayer {
+                val scale = if (isFocused) 1.1f else 1.0f
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(CircleShape)
+            .background(
+                if (isFocused) Color(0xFF0B1C30) else Color.White.copy(alpha = 0.12f),
+                CircleShape
+            )
+            .border(
+                width = if (isFocused) 2.dp else 1.dp,
+                color = if (isFocused) HERO_ACCENT_COLOR else Color.White.copy(alpha = 0.20f),
+                shape = CircleShape
+            )
+            .onKeyEvent { keyEvent ->
+                val native = keyEvent.nativeKeyEvent
+                if (native.keyCode !in SELECT_KEY_CODES) return@onKeyEvent false
+                if (native.action == AndroidKeyEvent.ACTION_UP) {
+                    currentOnClick()
+                }
+                true
+            }
+            .focusable(interactionSource = interactionSource)
+            .semantics {
+                onClick(label = contentDescription) {
+                    currentOnClick()
+                    true
+                }
+            }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null
+            ) { currentOnClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (isFocused) HERO_ACCENT_COLOR else Color.White.copy(alpha = 0.85f),
+            modifier = Modifier.size(16.dp)
+        )
     }
 }
 

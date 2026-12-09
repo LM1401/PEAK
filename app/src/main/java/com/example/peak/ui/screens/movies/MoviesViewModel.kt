@@ -78,6 +78,7 @@ class MoviesViewModel(
             .launchIn(viewModelScope)
 
         initializeCollections()
+        initializeStudioMoodHubs()
         fetchMovies()
 
         // SYNC INITIAL FOCUS: Set once when first rows arrive
@@ -115,6 +116,54 @@ class MoviesViewModel(
                 collectionsState = CollectionsSectionState(items = targetCollections, isLoading = false)
             )
         }
+    }
+
+    private fun initializeStudioMoodHubs() {
+        val hubs = listOf(
+            StudioMoodHubItem(
+                id = "hub_imax",
+                title = "IMAX Enhanced",
+                tag = "FORMAT",
+                genreIds = "28,878",
+                accentHex = 0xFF00D2FF
+            ),
+            StudioMoodHubItem(
+                id = "hub_a24",
+                title = "A24 Collection",
+                tag = "STUDIO",
+                genreIds = "18,9648",
+                accentHex = 0xFFA855F7
+            ),
+            StudioMoodHubItem(
+                id = "hub_mind_benders",
+                title = "Sci-Fi & Mind-Benders",
+                tag = "MOOD",
+                genreIds = "878,9648",
+                accentHex = 0xFF38BDF8
+            ),
+            StudioMoodHubItem(
+                id = "hub_gritty_thrillers",
+                title = "Gritty Thrillers",
+                tag = "MOOD",
+                genreIds = "53,80",
+                accentHex = 0xFFF97316
+            ),
+            StudioMoodHubItem(
+                id = "hub_90_min",
+                title = "90-Minute Watches",
+                tag = "QUICK",
+                genreIds = "35,27",
+                accentHex = 0xFF34D399
+            ),
+            StudioMoodHubItem(
+                id = "hub_dolby_cinema",
+                title = "Dolby Cinema",
+                tag = "FORMAT",
+                genreIds = "28,12",
+                accentHex = 0xFF60A5FA
+            )
+        )
+        _uiState.update { it.copy(studioMoodHubs = hubs) }
     }
 
     fun fetchMovies() {
@@ -433,6 +482,9 @@ class MoviesViewModel(
             "movies_scifi", "movies_horror", "movies_thriller"
         ).mapNotNull { dedupedMap[it] }
 
+        val curatedSpotlights = buildCuratedSpotlights(dedupedMap)
+        val doubleFeatures = buildDoubleFeatures(dedupedMap)
+
         _uiState.update { current ->
             val top10Items = top10Movies.mapIndexed { index, movie ->
                 RankedMovie(rank = index + 1, movie = movie)
@@ -448,11 +500,107 @@ class MoviesViewModel(
                 } else {
                     current.top10State
                 },
+                curatedSpotlights = curatedSpotlights,
+                doubleFeatures = doubleFeatures,
                 categoryRows = orderedList,
                 rows = orderedList
             )
         }
         return orderedList
+    }
+
+    private fun buildCuratedSpotlights(dedupedMap: Map<String, Row>): List<CuratedSpotlightItem> {
+        val usedBackdrops = HashSet<String>()
+
+        fun pickBackdrop(vararg rowIds: String): String? {
+            for (id in rowIds) {
+                val candidate = dedupedMap[id]?.movies.orEmpty()
+                    .firstOrNull { it.backdropUrl.isNotBlank() && usedBackdrops.add(it.backdropUrl) }
+                if (candidate != null) return candidate.backdropUrl
+            }
+            return null
+        }
+
+        fun countLabel(rowId: String, fallbackCount: Int): String {
+            val count = dedupedMap[rowId]?.movies?.size ?: fallbackCount
+            return "$count Films"
+        }
+
+        return listOf(
+            CuratedSpotlightItem(
+                id = "spotlight_nolan",
+                badge = "DIRECTOR",
+                title = "Christopher Nolan",
+                movieCountLabel = countLabel("movies_scifi", 12),
+                genreIds = "878,53",
+                backdropUrl = pickBackdrop("movies_scifi", "movies_top_rated", "movies_trending")
+            ),
+            CuratedSpotlightItem(
+                id = "spotlight_midnight_thrillers",
+                badge = "MOOD",
+                title = "Midnight Thrillers",
+                movieCountLabel = countLabel("movies_thriller", 18),
+                genreIds = "53,27",
+                backdropUrl = pickBackdrop("movies_thriller", "movies_horror", "movies_trending")
+            ),
+            CuratedSpotlightItem(
+                id = "spotlight_a24",
+                badge = "STUDIO",
+                title = "A24 Essentials",
+                movieCountLabel = countLabel("movies_top_rated", 16),
+                genreIds = "18,9648",
+                backdropUrl = pickBackdrop("movies_top_rated", "movies_now_playing", "movies_trending")
+            ),
+            CuratedSpotlightItem(
+                id = "spotlight_blockbusters",
+                badge = "CURATED",
+                title = "High-Octane Action",
+                movieCountLabel = countLabel("movies_action", 20),
+                genreIds = "28,12",
+                backdropUrl = pickBackdrop("movies_action", "movies_trending", "movies_popular")
+            ),
+            CuratedSpotlightItem(
+                id = "spotlight_comedy",
+                badge = "MOOD",
+                title = "Feel-Good Comedies",
+                movieCountLabel = countLabel("movies_comedy", 15),
+                genreIds = "35",
+                backdropUrl = pickBackdrop("movies_comedy", "movies_now_playing", "movies_trending")
+            )
+        )
+    }
+
+    private fun buildDoubleFeatures(dedupedMap: Map<String, Row>): List<DoubleFeatureItem> {
+        val candidateRowIds = listOf(
+            "movies_scifi",
+            "movies_action",
+            "movies_thriller",
+            "movies_top_rated",
+            "movies_comedy",
+            "movies_horror"
+        )
+        val usedMovieIds = HashSet<String>()
+        val pairings = ArrayList<DoubleFeatureItem>(candidateRowIds.size)
+
+        for (rowId in candidateRowIds) {
+            val rowMovies = dedupedMap[rowId]?.movies.orEmpty()
+                .filter { it.imageUrl.isNotBlank() && it.movieId !in usedMovieIds }
+            if (rowMovies.size >= 2) {
+                val first = rowMovies[0]
+                val second = rowMovies[1]
+                usedMovieIds.add(first.movieId)
+                usedMovieIds.add(second.movieId)
+                pairings.add(
+                    DoubleFeatureItem(
+                        id = "df_${rowId}_${first.movieId}_${second.movieId}",
+                        title = "${first.name} & ${second.name}",
+                        firstMovie = first,
+                        secondMovie = second
+                    )
+                )
+            }
+        }
+        return pairings
     }
 
     fun onMovieFocused(rowId: String, movie: Movie) {

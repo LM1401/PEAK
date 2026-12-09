@@ -1,5 +1,6 @@
 package com.example.peak.ui.screens.movies
 
+import androidx.compose.runtime.Immutable
 import com.example.peak.data.remote.recognition.BrandDefinition
 import com.example.peak.domain.model.Movie
 import com.example.peak.domain.model.Row
@@ -67,6 +68,42 @@ data class Top10SectionState(
 )
 
 /**
+ * Compact dark-glass Studio & Mood Hub tile.
+ */
+@Immutable
+data class StudioMoodHubItem(
+    val id: String,
+    val title: String,
+    val tag: String,
+    val genreIds: String,
+    val accentHex: Long
+)
+
+/**
+ * Wide 21:9 editorial collection / director spotlight item.
+ */
+@Immutable
+data class CuratedSpotlightItem(
+    val id: String,
+    val badge: String,
+    val title: String,
+    val movieCountLabel: String,
+    val genreIds: String,
+    val backdropUrl: String? = null
+)
+
+/**
+ * Dual-poster Double Feature pairing item.
+ */
+@Immutable
+data class DoubleFeatureItem(
+    val id: String,
+    val title: String,
+    val firstMovie: Movie,
+    val secondMovie: Movie
+)
+
+/**
  * Generic state holder for horizontal movie carousels.
  */
 data class SectionState<T>(
@@ -83,6 +120,9 @@ data class MoviesUiState(
     val collectionsState: CollectionsSectionState = CollectionsSectionState(),
     val trendingState: SectionState<Movie> = SectionState(),
     val top10State: Top10SectionState = Top10SectionState(),
+    val studioMoodHubs: List<StudioMoodHubItem> = emptyList(),
+    val curatedSpotlights: List<CuratedSpotlightItem> = emptyList(),
+    val doubleFeatures: List<DoubleFeatureItem> = emptyList(),
     val categoryRows: List<Row> = emptyList(),
     val loading: Boolean = false,
     val selectedMovie: Movie? = null,

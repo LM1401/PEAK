@@ -115,6 +115,9 @@ fun PEAKApp() {
                 onSidebarItemSelected = onSidebarItemSelected,
                 onMovieClick = { movie ->
                     navController.navigate("detail/${movie.movieId}/${movie.mediaType.name}")
+                },
+                onDiscoveryClick = { title, genreIds ->
+                    navController.navigate("discovery_results/${android.net.Uri.encode(title)}/$genreIds")
                 }
             )
         }
