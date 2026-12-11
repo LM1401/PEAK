@@ -212,8 +212,8 @@ fun DoubleFeatureCard(
 
     val density = LocalDensity.current
     val glowBlurRadiusPx = remember(density) { with(density) { 16.dp.toPx() } }
-    val miniPosterWidthDp = 64.dp
-    val miniPosterHeightDp = 96.dp
+    val miniPosterWidthDp = 58.dp
+    val miniPosterHeightDp = 87.dp
     val miniPosterWidthPx = remember(density) { with(density) { miniPosterWidthDp.roundToPx() }.coerceAtLeast(1) }
     val miniPosterHeightPx = remember(density) { with(density) { miniPosterHeightDp.roundToPx() }.coerceAtLeast(1) }
 
@@ -311,7 +311,7 @@ fun DoubleFeatureCard(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp, vertical = 9.dp),
             verticalArrangement = Arrangement.SpaceBetween,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -401,18 +401,35 @@ fun DoubleFeatureCard(
                 )
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(5.dp))
 
-            Text(
-                text = item.title,
-                color = Color.White,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
-            )
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = item.headline,
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    lineHeight = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    text = item.subtitle,
+                    color = Color.White.copy(alpha = 0.65f),
+                    fontSize = 10.sp,
+                    lineHeight = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
     }
 }

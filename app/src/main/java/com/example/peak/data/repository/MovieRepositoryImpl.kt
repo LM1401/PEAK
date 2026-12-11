@@ -361,7 +361,8 @@ class MovieRepositoryImpl(
                 result.data != null -> {
                     val data = result.data
                     val sortedParts = data.parts.orEmpty()
-                        .sortedBy { it.releaseDate?.takeIf { d -> d.isNotBlank() } ?: "9999-99-99" }
+                        .filter { !it.posterPath.isNullOrBlank() && !it.releaseDate.isNullOrBlank() }
+                        .sortedBy { it.releaseDate }
                     val movies = sortedParts.mapNotNull { it.toMovie(MediaType.MOVIE) }
                     val posterUrls = movies.map { it.imageUrl }
                         .filter { it.isNotBlank() }
@@ -370,7 +371,8 @@ class MovieRepositoryImpl(
                                 data.posterPath?.takeIf { it.isNotBlank() }?.let { "https://image.tmdb.org/t/p/w500$it" }
                             )
                         }
-                    val backdropUrl = data.backdropPath?.takeIf { it.isNotBlank() }
+                    val backdropPath = data.backdropPath?.takeIf { it.isNotBlank() }
+                    val backdropUrl = backdropPath
                         ?.let { "https://image.tmdb.org/t/p/w1280$it" }
                         ?: movies.firstOrNull { it.backdropUrl.isNotBlank() }?.backdropUrl
                         ?: ""
@@ -378,6 +380,8 @@ class MovieRepositoryImpl(
                         collectionId = data.id,
                         title = data.name?.takeIf { it.isNotBlank() } ?: "Collection",
                         filmCount = movies.size,
+                        overview = data.overview?.takeIf { it.isNotBlank() },
+                        backdropPath = backdropPath,
                         backdropUrl = backdropUrl,
                         posterUrls = posterUrls.take(3),
                         movies = movies

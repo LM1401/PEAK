@@ -404,7 +404,7 @@ fun MoviesScreen(
                             onDoubleFeatureClick = { item ->
                                 onDiscoveryClick(
                                     DiscoveryFilter(
-                                        title = item.title,
+                                        title = item.headline,
                                         movieIds = "${item.firstMovie.movieId},${item.secondMovie.movieId}"
                                     )
                                 )

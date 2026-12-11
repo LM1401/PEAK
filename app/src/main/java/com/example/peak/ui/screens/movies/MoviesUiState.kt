@@ -119,8 +119,9 @@ data class CuratedSpotlightItem(
 @Immutable
 data class DoubleFeatureItem(
     val id: String,
+    val headline: String,
     val tag: String,
-    val title: String,
+    val subtitle: String,
     val firstMovie: Movie,
     val secondMovie: Movie
 )

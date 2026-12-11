@@ -75,6 +75,7 @@ class MoviesViewModel(
 
     private data class DoubleFeatureSpec(
         val id: String,
+        val headline: String,
         val tag: String,
         val firstMovieId: String,
         val secondMovieId: String
@@ -140,22 +141,19 @@ class MoviesViewModel(
         )
 
         private val CURATED_DOUBLE_FEATURE_POOL = listOf(
-            DoubleFeatureSpec("df_kill_bill", "TARANTINO ACTION", "24", "393"),
-            DoubleFeatureSpec("df_blade_runner", "CYBERPUNK SCI-FI", "78", "335984"),
-            DoubleFeatureSpec("df_top_gun", "AVIATION CLASSICS", "744", "361743"),
-            DoubleFeatureSpec("df_ghostbusters", "80s COMEDY DUOLOGY", "620", "2978"),
-            DoubleFeatureSpec("df_shining", "STEPHEN KING HORROR", "694", "501170"),
-            DoubleFeatureSpec("df_28_later", "ZOMBIE THRILLERS", "170", "1562"),
-            DoubleFeatureSpec("df_nolan_mind", "NOLAN MIND-BENDERS", "27205", "577922"),
-            DoubleFeatureSpec("df_fincher", "FINCHER CRIME", "807", "1949"),
-            DoubleFeatureSpec("df_cosmic_scifi", "FIRST CONTACT SCI-FI", "157336", "329865"),
-            DoubleFeatureSpec("df_mann_crime", "MICHAEL MANN CRIME", "949", "1597"),
-            DoubleFeatureSpec("df_peele_horror", "JORDAN PEELE HORROR", "419430", "458723"),
-            DoubleFeatureSpec("df_stoner_comedy", "STONER COMEDIES", "8363", "10189"),
-            DoubleFeatureSpec("df_obsessive_artists", "OBSESSIVE ARTISTS", "244786", "44214"),
-            DoubleFeatureSpec("df_late90s_satire", "LATE-90s SATIRE", "550", "1359"),
-            DoubleFeatureSpec("df_speed", "90s ACTION", "1535", "10477"),
-            DoubleFeatureSpec("df_quiet_place", "SURVIVAL HORROR", "447332", "522931")
+            DoubleFeatureSpec("df_kill_bill", "Tarantino Revenge Duology", "TARANTINO", "24", "393"),
+            DoubleFeatureSpec("df_blade_runner", "Cyberpunk Neo-Noir", "SCI-FI DUOLOGY", "78", "335984"),
+            DoubleFeatureSpec("df_top_gun", "High-Altitude Classics", "AVIATION", "744", "361743"),
+            DoubleFeatureSpec("df_ghostbusters", "Original 80s Duology", "80s COMEDY", "620", "2978"),
+            DoubleFeatureSpec("df_shining", "The Overlook Saga", "STEPHEN KING", "694", "501170"),
+            DoubleFeatureSpec("df_nolan_mind", "Nolan Mind-Benders", "TIME & REALITY", "27205", "577922"),
+            DoubleFeatureSpec("df_fincher", "Fincher Obsession", "CRIME THRILLERS", "807", "1949"),
+            DoubleFeatureSpec("df_cosmic_scifi", "Beyond the Stars", "FIRST CONTACT", "157336", "329865"),
+            DoubleFeatureSpec("df_mann_crime", "LA Night Crime", "MICHAEL MANN", "949", "1538"),
+            DoubleFeatureSpec("df_peele_horror", "Jordan Peele Nightmares", "MODERN HORROR", "419430", "458723"),
+            DoubleFeatureSpec("df_stoner_comedy", "2000s Comedy Chaos", "STONER COMEDY", "8363", "10189"),
+            DoubleFeatureSpec("df_obsessive_artists", "The Price of Perfection", "PSYCHOLOGICAL", "244786", "44214"),
+            DoubleFeatureSpec("df_late90s_satire", "Late-90s Dark Satire", "CULT CLASSICS", "550", "1359")
         )
 
         private val CURATED_FRANCHISE_SPECS = listOf(
@@ -343,8 +341,9 @@ class MoviesViewModel(
                 if (first.imageUrl.isBlank() || second.imageUrl.isBlank()) return@mapNotNull null
                 DoubleFeatureItem(
                     id = spec.id,
+                    headline = spec.headline,
                     tag = spec.tag,
-                    title = "${first.name} & ${second.name}",
+                    subtitle = "${first.name} \u2022 ${second.name}",
                     firstMovie = first,
                     secondMovie = second
                 )

@@ -5,6 +5,7 @@ import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
@@ -24,7 +25,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Paint
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
@@ -36,7 +36,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
@@ -46,9 +45,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.PlatformTextStyle
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
@@ -67,15 +63,11 @@ import com.example.peak.ui.screens.movies.RankedMovie
 import kotlinx.coroutines.launch
 
 private val TOP10_ARTWORK_SHAPE = RoundedCornerShape(MoviesConstants.TOP10_CARD_CORNER_RADIUS)
+private val TOP10_BADGE_SHAPE = RoundedCornerShape(6.dp)
+private val TOP10_BADGE_BG = Color(0xCC040B16)
+private val TOP10_BADGE_UNFOCUSED_BORDER = Color(0x33FFFFFF)
 private val TOP10_ARTWORK_BG = Color(0xFF040B16)
-private val TOP10_RANK_UNFOCUSED_COLOR = Color.White.copy(alpha = 0.92f)
 private val TOP10_FOCUSED_BORDER_COLOR = Color(0xFF00D2FF)
-private val TOP10_RANK_FOCUSED_COLOR = TOP10_FOCUSED_BORDER_COLOR
-private val TOP10_RANK_SHADOW = Shadow(
-    color = Color(0xE6040B16),
-    offset = Offset(0f, 3f),
-    blurRadius = 10f
-)
 private val TOP10_FOCUSED_GLOW_COLOR = TOP10_FOCUSED_BORDER_COLOR.copy(alpha = 0.45f)
 private val TOP10_FOCUSED_BORDER = BorderStroke(2.dp, TOP10_FOCUSED_BORDER_COLOR)
 private val TOP10_UNFOCUSED_BORDER = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
@@ -261,8 +253,8 @@ fun Top10Card(
                 .background(TOP10_VIGNETTE_BRUSH)
         )
 
-        // 3. UNIFIED BOTTOM-BASELINE RANK + TITLE/LOGO LOCKUP
-        Top10WatermarkLockup(
+        // 3. BOTTOM-LEFT DARK-GLASS RANK BADGE (#1..#10) + LOGO / TITLE LOCKUP
+        Top10BottomBadgeLockup(
             rank = rankedMovie.rank,
             title = movie.name,
             logoRequest = logoRequest,
@@ -271,13 +263,13 @@ fun Top10Card(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
-                .padding(start = 12.dp, end = 12.dp, bottom = 10.dp)
+                .padding(10.dp)
         )
     }
 }
 
 @Composable
-private fun Top10WatermarkLockup(
+private fun Top10BottomBadgeLockup(
     rank: Int,
     title: String,
     logoRequest: ImageRequest?,
@@ -285,36 +277,34 @@ private fun Top10WatermarkLockup(
     isFocused: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val label = remember(rank) { rank.toString() }
-    val isTwoDigit = rank >= 10
-    val fontSize = if (isTwoDigit) 60.sp else 72.sp
-    val letterSpacing = if (isTwoDigit) (-4).sp else 0.sp
-    val platformStyle = remember { PlatformTextStyle(includeFontPadding = false) }
-    val rankStyle = remember(fontSize, letterSpacing) {
-        TextStyle(
-            fontFamily = FontFamily.SansSerif,
-            fontSize = fontSize,
-            lineHeight = fontSize,
-            letterSpacing = letterSpacing,
-            fontWeight = FontWeight.Black,
-            shadow = TOP10_RANK_SHADOW,
-            platformStyle = platformStyle
-        )
-    }
+    val badgeText = remember(rank) { "#$rank" }
 
     Row(
         modifier = modifier,
-        verticalAlignment = Alignment.Bottom,
+        verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text(
-            text = label,
-            color = if (isFocused) TOP10_RANK_FOCUSED_COLOR else TOP10_RANK_UNFOCUSED_COLOR,
-            style = rankStyle,
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier.alignBy(FirstBaseline)
-        )
+        Box(
+            modifier = Modifier
+                .background(TOP10_BADGE_BG, TOP10_BADGE_SHAPE)
+                .border(
+                    width = 1.dp,
+                    color = if (isFocused) TOP10_FOCUSED_BORDER_COLOR else TOP10_BADGE_UNFOCUSED_BORDER,
+                    shape = TOP10_BADGE_SHAPE
+                )
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = badgeText,
+                color = if (isFocused) TOP10_FOCUSED_BORDER_COLOR else Color.White,
+                fontSize = 13.sp,
+                lineHeight = 15.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
 
         var isLogoError by remember(logoRequest) { mutableStateOf(false) }
 
@@ -322,16 +312,15 @@ private fun Top10WatermarkLockup(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(30.dp)
-                    .alignBy { it.measuredHeight },
-                contentAlignment = Alignment.BottomStart
+                    .height(28.dp),
+                contentAlignment = Alignment.CenterStart
             ) {
                 AsyncImage(
                     model = logoRequest,
                     imageLoader = imageLoader,
                     contentDescription = title,
                     contentScale = ContentScale.Fit,
-                    alignment = Alignment.BottomStart,
+                    alignment = Alignment.CenterStart,
                     onError = { isLogoError = true },
                     modifier = Modifier.fillMaxSize()
                 )
@@ -342,13 +331,11 @@ private fun Top10WatermarkLockup(
                 style = MaterialTheme.typography.titleSmall,
                 color = Color.White,
                 fontWeight = FontWeight.Bold,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 fontSize = 13.sp,
                 lineHeight = 16.sp,
-                modifier = Modifier
-                    .weight(1f)
-                    .alignBy(FirstBaseline)
+                modifier = Modifier.weight(1f)
             )
         }
     }

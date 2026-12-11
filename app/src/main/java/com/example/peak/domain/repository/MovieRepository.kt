@@ -24,6 +24,8 @@ data class MovieCollection(
     val collectionId: Int,
     val title: String,
     val filmCount: Int,
+    val overview: String? = null,
+    val backdropPath: String? = null,
     val backdropUrl: String,
     val posterUrls: List<String>,
     val movies: List<Movie>
