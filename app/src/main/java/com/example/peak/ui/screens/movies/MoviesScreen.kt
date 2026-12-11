@@ -41,6 +41,7 @@ import com.example.peak.ui.focus.rememberFocusMemoryManager
 import com.example.peak.ui.screens.home.HomeConstants
 import com.example.peak.ui.screens.movies.components.CuratedSpotlightRow
 import com.example.peak.ui.screens.movies.components.DoubleFeatureRow
+import com.example.peak.ui.screens.movies.components.FranchiseCollectionRow
 import com.example.peak.ui.screens.movies.components.MovieLandscapeRow
 import com.example.peak.ui.screens.movies.components.StudioMoodHubRow
 import com.example.peak.ui.screens.movies.components.TheatricalPosterRow
@@ -291,7 +292,32 @@ fun MoviesScreen(
                     }
                 }
 
-                // 4. STUDIO & MOOD HUBS (Compact dark-glass tiles)
+                // 4. COLLECTIONS & FRANCHISES (Layered franchise cards)
+                if (uiState.franchiseCollections.isNotEmpty()) {
+                    item(key = "movies_franchises", contentType = "franchises") {
+                        FranchiseCollectionRow(
+                            collections = uiState.franchiseCollections,
+                            onCollectionClick = { collection ->
+                                onDiscoveryClick(
+                                    DiscoveryFilter(
+                                        title = collection.title,
+                                        collectionId = collection.collectionId
+                                    )
+                                )
+                            },
+                            rowId = "movies_franchises",
+                            onCollectionFocused = { _, _ ->
+                                hasUserNavigated = true
+                            },
+                            navFocusRequester = navFocusRequester,
+                            focusMemoryManager = focusMemoryManager,
+                            startPadding = MOVIES_INNER_START_PADDING,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+
+                // 5. STUDIO & MOOD HUBS (Compact dark-glass tiles)
                 if (uiState.studioMoodHubs.isNotEmpty()) {
                     item(key = "movies_studio_mood_hubs", contentType = "studio_mood_hubs") {
                         StudioMoodHubRow(
@@ -319,7 +345,7 @@ fun MoviesScreen(
                     }
                 }
 
-                // 5. DIRECTOR & CURATED SPOTLIGHTS (21:9 editorial cards)
+                // 6. DIRECTOR & CURATED SPOTLIGHTS (21:9 editorial cards)
                 if (uiState.curatedSpotlights.isNotEmpty()) {
                     item(key = "movies_curated_spotlights", contentType = "curated_spotlights") {
                         CuratedSpotlightRow(
@@ -347,7 +373,7 @@ fun MoviesScreen(
                     }
                 }
 
-                // 6. TRENDING / CRITICALLY ACCLAIMED (16:9 stills)
+                // 7. TRENDING MOVIES (16:9 stills)
                 val trendingItems = uiState.trendingState.items
                 if (trendingItems.isNotEmpty()) {
                     item(key = "movies_trending", contentType = "landscape_row") {
@@ -370,28 +396,7 @@ fun MoviesScreen(
                     }
                 }
 
-                if (topRatedRow != null && topRatedRow.movies.isNotEmpty()) {
-                    item(key = "movies_top_rated", contentType = "landscape_row") {
-                        MovieLandscapeRow(
-                            rowId = "movies_top_rated",
-                            title = "Critically Acclaimed",
-                            movies = topRatedRow.movies,
-                            onMovieFocused = { rowId, movie ->
-                                hasUserNavigated = true
-                                viewModel.onMovieFocused(rowId, movie)
-                            },
-                            onMovieSelected = viewModel::onMovieSelected,
-                            onMovieClick = onMovieClick,
-                            navFocusRequester = navFocusRequester,
-                            focusMemoryManager = focusMemoryManager,
-                            startPadding = MOVIES_INNER_START_PADDING,
-                            endPadding = landscapeEndPadding,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-
-                // 7. DOUBLE FEATURES (Dual-poster pairings)
+                // 8. DOUBLE FEATURES (True duologies & double bills)
                 if (uiState.doubleFeatures.isNotEmpty()) {
                     item(key = "movies_double_features", contentType = "double_features") {
                         DoubleFeatureRow(
@@ -416,7 +421,28 @@ fun MoviesScreen(
                     }
                 }
 
-                // 8. REMAINING GENRE ROWS (16:9 stills)
+                // 9. REMAINING GENRE ROWS (16:9 stills)
+                if (topRatedRow != null && topRatedRow.movies.isNotEmpty()) {
+                    item(key = "movies_top_rated", contentType = "landscape_row") {
+                        MovieLandscapeRow(
+                            rowId = "movies_top_rated",
+                            title = "Critically Acclaimed",
+                            movies = topRatedRow.movies,
+                            onMovieFocused = { rowId, movie ->
+                                hasUserNavigated = true
+                                viewModel.onMovieFocused(rowId, movie)
+                            },
+                            onMovieSelected = viewModel::onMovieSelected,
+                            onMovieClick = onMovieClick,
+                            navFocusRequester = navFocusRequester,
+                            focusMemoryManager = focusMemoryManager,
+                            startPadding = MOVIES_INNER_START_PADDING,
+                            endPadding = landscapeEndPadding,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+
                 items(
                     items = genreRows,
                     key = { it.id },

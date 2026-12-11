@@ -65,17 +65,25 @@ class MoviesViewModel(
     private val pendingEnrichedUpdates = ConcurrentHashMap<String, Movie>()
     private var batchFlushJob: Job? = null
 
-    // Bounded curated spotlight & double-feature fetching + in-memory cache
+    // Bounded curated spotlight, franchise & double-feature fetching + in-memory cache
     private val curatedFetchSemaphore = Semaphore(4)
     private val curatedMovieCache = ConcurrentHashMap<String, Movie>()
+    private val franchiseCache = ConcurrentHashMap<Int, FranchiseCollectionItem>()
     private var curatedSpotlightsJob: Job? = null
     private var doubleFeaturesJob: Job? = null
+    private var franchiseCollectionsJob: Job? = null
 
     private data class DoubleFeatureSpec(
         val id: String,
         val tag: String,
         val firstMovieId: String,
         val secondMovieId: String
+    )
+
+    private data class FranchiseSpec(
+        val collectionId: Int,
+        val fallbackTitle: String,
+        val fallbackFilmCount: Int
     )
 
     companion object {
@@ -132,26 +140,37 @@ class MoviesViewModel(
         )
 
         private val CURATED_DOUBLE_FEATURE_POOL = listOf(
-            DoubleFeatureSpec("df_home_alone", "HOLIDAY CLASSICS", "771", "772"),
-            DoubleFeatureSpec("df_nolan_mind", "CHRISTOPHER NOLAN", "27205", "577922"),
-            DoubleFeatureSpec("df_dune", "SCI-FI EPIC", "438631", "693134"),
-            DoubleFeatureSpec("df_dark_knight", "DARK KNIGHT", "272", "155"),
-            DoubleFeatureSpec("df_alien", "SCI-FI HORROR", "348", "679"),
-            DoubleFeatureSpec("df_shining", "HORROR DOUBLE", "694", "501170"),
-            DoubleFeatureSpec("df_saw", "HORROR DOUBLE", "176", "215"),
-            DoubleFeatureSpec("df_shrek", "FAMILY CLASSICS", "808", "809"),
-            DoubleFeatureSpec("df_ted", "COMEDY DOUBLE", "72105", "214756"),
-            DoubleFeatureSpec("df_blade_runner", "NEO-NOIR SCI-FI", "78", "335984"),
-            DoubleFeatureSpec("df_top_gun", "ACTION CLASSICS", "744", "361743"),
-            DoubleFeatureSpec("df_john_wick", "ACTION DOUBLE", "245891", "324552"),
-            DoubleFeatureSpec("df_fincher", "DAVID FINCHER", "807", "1949"),
-            DoubleFeatureSpec("df_cosmic_scifi", "COSMIC SCI-FI", "157336", "329865"),
-            DoubleFeatureSpec("df_kill_bill", "TARANTINO", "24", "393"),
-            DoubleFeatureSpec("df_godfather", "CRIME CLASSICS", "238", "240"),
-            DoubleFeatureSpec("df_jurassic", "ADVENTURE EPIC", "329", "330"),
-            DoubleFeatureSpec("df_spider_verse", "SPIDER-VERSE", "324857", "569094"),
-            DoubleFeatureSpec("df_28_later", "HORROR DOUBLE", "170", "1562"),
-            DoubleFeatureSpec("df_ghostbusters", "80S CLASSICS", "620", "2978")
+            DoubleFeatureSpec("df_kill_bill", "TARANTINO ACTION", "24", "393"),
+            DoubleFeatureSpec("df_blade_runner", "CYBERPUNK SCI-FI", "78", "335984"),
+            DoubleFeatureSpec("df_top_gun", "AVIATION CLASSICS", "744", "361743"),
+            DoubleFeatureSpec("df_ghostbusters", "80s COMEDY DUOLOGY", "620", "2978"),
+            DoubleFeatureSpec("df_shining", "STEPHEN KING HORROR", "694", "501170"),
+            DoubleFeatureSpec("df_28_later", "ZOMBIE THRILLERS", "170", "1562"),
+            DoubleFeatureSpec("df_nolan_mind", "NOLAN MIND-BENDERS", "27205", "577922"),
+            DoubleFeatureSpec("df_fincher", "FINCHER CRIME", "807", "1949"),
+            DoubleFeatureSpec("df_cosmic_scifi", "FIRST CONTACT SCI-FI", "157336", "329865"),
+            DoubleFeatureSpec("df_mann_crime", "MICHAEL MANN CRIME", "949", "1597"),
+            DoubleFeatureSpec("df_peele_horror", "JORDAN PEELE HORROR", "419430", "458723"),
+            DoubleFeatureSpec("df_stoner_comedy", "STONER COMEDIES", "8363", "10189"),
+            DoubleFeatureSpec("df_obsessive_artists", "OBSESSIVE ARTISTS", "244786", "44214"),
+            DoubleFeatureSpec("df_late90s_satire", "LATE-90s SATIRE", "550", "1359"),
+            DoubleFeatureSpec("df_speed", "90s ACTION", "1535", "10477"),
+            DoubleFeatureSpec("df_quiet_place", "SURVIVAL HORROR", "447332", "522931")
+        )
+
+        private val CURATED_FRANCHISE_SPECS = listOf(
+            FranchiseSpec(263, "The Dark Knight Trilogy", 3),
+            FranchiseSpec(2153, "Shrek Collection", 4),
+            FranchiseSpec(1133, "Saw Collection", 10),
+            FranchiseSpec(230, "The Godfather Trilogy", 3),
+            FranchiseSpec(404609, "John Wick Collection", 4),
+            FranchiseSpec(328, "Jurassic Park Collection", 6),
+            FranchiseSpec(80, "Alien Collection", 6),
+            FranchiseSpec(119, "The Lord of the Rings Collection", 3),
+            FranchiseSpec(1241, "Harry Potter Collection", 8),
+            FranchiseSpec(531241, "Spider-Verse Collection", 2),
+            FranchiseSpec(87359, "Mission: Impossible Collection", 7),
+            FranchiseSpec(10194, "Toy Story Collection", 4)
         )
     }
 
@@ -337,6 +356,38 @@ class MoviesViewModel(
         }
     }
 
+    private fun loadFranchiseCollections() {
+        franchiseCollectionsJob?.cancel()
+        franchiseCollectionsJob = viewModelScope.launch(Dispatchers.IO) {
+            val resolved = coroutineScope {
+                CURATED_FRANCHISE_SPECS.map { spec ->
+                    async {
+                        franchiseCache[spec.collectionId]?.let { return@async it }
+                        curatedFetchSemaphore.withPermit {
+                            franchiseCache[spec.collectionId]?.let { return@withPermit it }
+                            val fetched = repository.getCollection(spec.collectionId).getOrNull() ?: return@withPermit null
+                            val posterUrls = fetched.posterUrls.filter { it.isNotBlank() }
+                            if (posterUrls.isEmpty() && fetched.backdropUrl.isBlank()) return@withPermit null
+                            FranchiseCollectionItem(
+                                collectionId = spec.collectionId,
+                                title = fetched.title.takeIf { it.isNotBlank() } ?: spec.fallbackTitle,
+                                filmCount = if (fetched.filmCount > 0) fetched.filmCount else spec.fallbackFilmCount,
+                                backdropUrl = fetched.backdropUrl,
+                                posterUrls = posterUrls
+                            ).also { item ->
+                                franchiseCache[spec.collectionId] = item
+                            }
+                        }
+                    }
+                }.awaitAll().filterNotNull()
+            }
+
+            if (resolved.isNotEmpty()) {
+                _uiState.update { it.copy(franchiseCollections = resolved) }
+            }
+        }
+    }
+
     fun fetchMovies() {
         _uiState.update { current ->
             current.copy(
@@ -408,8 +459,9 @@ class MoviesViewModel(
             repository.getMovies(MovieListType.GENRE, "53").onSuccess { updateRow("movies_thriller", "Thriller", it) }
         }
 
-        // 5. CURATED: Anchor spotlight covers & daily-rotating double features
+        // 5. CURATED: Anchor spotlight covers, franchise collections & daily-rotating double features
         loadCuratedSpotlights()
+        loadFranchiseCollections()
         loadDoubleFeatures()
     }
 

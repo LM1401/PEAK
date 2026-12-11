@@ -77,7 +77,8 @@ data class DiscoveryFilter(
     val directorId: Int? = null,
     val companyId: Int? = null,
     val maxRuntime: Int? = null,
-    val movieIds: String? = null
+    val movieIds: String? = null,
+    val collectionId: Int? = null
 )
 
 /**
@@ -125,6 +126,18 @@ data class DoubleFeatureItem(
 )
 
 /**
+ * Curated box-set / franchise collection item.
+ */
+@Immutable
+data class FranchiseCollectionItem(
+    val collectionId: Int,
+    val title: String,
+    val filmCount: Int,
+    val backdropUrl: String,
+    val posterUrls: List<String>
+)
+
+/**
  * Generic state holder for horizontal movie carousels.
  */
 data class SectionState<T>(
@@ -144,6 +157,7 @@ data class MoviesUiState(
     val studioMoodHubs: List<StudioMoodHubItem> = emptyList(),
     val curatedSpotlights: List<CuratedSpotlightItem> = emptyList(),
     val doubleFeatures: List<DoubleFeatureItem> = emptyList(),
+    val franchiseCollections: List<FranchiseCollectionItem> = emptyList(),
     val categoryRows: List<Row> = emptyList(),
     val loading: Boolean = false,
     val selectedMovie: Movie? = null,

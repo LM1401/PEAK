@@ -40,6 +40,15 @@ data class TmdbPersonMovieCredit(
     val job: String? = null
 )
 
+data class TmdbCollectionResponse(
+    val id: Int,
+    val name: String? = null,
+    val overview: String? = null,
+    @SerializedName("poster_path") val posterPath: String? = null,
+    @SerializedName("backdrop_path") val backdropPath: String? = null,
+    val parts: List<TmdbMovie>? = null
+)
+
 data class TmdbMovie(
     val id: Int,
     val title: String?,

@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
@@ -35,6 +36,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
@@ -64,19 +66,22 @@ import com.example.peak.ui.screens.movies.MoviesConstants
 import com.example.peak.ui.screens.movies.RankedMovie
 import kotlinx.coroutines.launch
 
-private val TOP10_ARTWORK_SHAPE = RoundedCornerShape(MoviesConstants.LANDSCAPE_CARD_CORNER_RADIUS)
-private val TOP10_ARTWORK_BG = Color(0xFF141E30)
-private val TOP10_RANK_UNFOCUSED_COLOR = Color.White.copy(alpha = 0.35f)
+private val TOP10_ARTWORK_SHAPE = RoundedCornerShape(MoviesConstants.TOP10_CARD_CORNER_RADIUS)
+private val TOP10_ARTWORK_BG = Color(0xFF040B16)
+private val TOP10_RANK_UNFOCUSED_COLOR = Color.White.copy(alpha = 0.92f)
 private val TOP10_FOCUSED_BORDER_COLOR = Color(0xFF00D2FF)
-private val TOP10_RANK_FOCUSED_COLOR = TOP10_FOCUSED_BORDER_COLOR.copy(alpha = 0.65f)
+private val TOP10_RANK_FOCUSED_COLOR = TOP10_FOCUSED_BORDER_COLOR
+private val TOP10_RANK_SHADOW = Shadow(
+    color = Color(0xE6040B16),
+    offset = Offset(0f, 3f),
+    blurRadius = 10f
+)
 private val TOP10_FOCUSED_GLOW_COLOR = TOP10_FOCUSED_BORDER_COLOR.copy(alpha = 0.45f)
 private val TOP10_FOCUSED_BORDER = BorderStroke(2.dp, TOP10_FOCUSED_BORDER_COLOR)
-private val TOP10_UNFOCUSED_BORDER = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f))
+private val TOP10_UNFOCUSED_BORDER = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
 private val TOP10_LOGO_TRANSFORMATION = AutoTrimTransparentBordersTransformation()
 private val TOP10_VIGNETTE_BRUSH = Brush.verticalGradient(
-    0.0f to Color.Transparent,
-    0.45f to Color.Black.copy(alpha = 0.35f),
-    1.0f to Color.Black.copy(alpha = 0.9f)
+    colors = listOf(Color.Transparent, Color(0xB3040B16), Color(0xFF040B16))
 )
 private val SELECT_KEY_CODES = intArrayOf(
     AndroidKeyEvent.KEYCODE_DPAD_CENTER,
@@ -111,7 +116,7 @@ fun Top10Card(
     val pressInteraction = remember { PressInteraction.Press(Offset.Zero) }
 
     val scaleState = animateFloatAsState(
-        targetValue = if (isFocused) 1.05f else 1.0f,
+        targetValue = if (isFocused) 1.04f else 1.0f,
         label = "Top10CardScale"
     )
     val zIndexState = animateFloatAsState(
@@ -123,8 +128,8 @@ fun Top10Card(
     val glowBlurRadiusPx = remember(density) { with(density) { 16.dp.toPx() } }
     val artworkWidthPx = remember(density) { with(density) { MoviesConstants.TOP10_ARTWORK_WIDTH.roundToPx() }.coerceAtLeast(1) }
     val artworkHeightPx = remember(density) { with(density) { MoviesConstants.TOP10_ARTWORK_HEIGHT.roundToPx() }.coerceAtLeast(1) }
-    val logoWidthPx = remember(density) { with(density) { 120.dp.roundToPx() }.coerceAtLeast(1) }
-    val logoHeightPx = remember(density) { with(density) { 22.dp.roundToPx() }.coerceAtLeast(1) }
+    val logoWidthPx = remember(density) { with(density) { 150.dp.roundToPx() }.coerceAtLeast(1) }
+    val logoHeightPx = remember(density) { with(density) { 30.dp.roundToPx() }.coerceAtLeast(1) }
     val showGlow = isFocused && !isPressed && glowBlurRadiusPx > 0f
     val borderStroke = if (isFocused || isPressed) TOP10_FOCUSED_BORDER else TOP10_UNFOCUSED_BORDER
 
@@ -247,14 +252,16 @@ fun Top10Card(
             modifier = Modifier.fillMaxSize()
         )
 
-        // 3. BOTTOM GRADIENT VIGNETTE
+        // 2. BOTTOM-UP GRADIENT SCRIM (starts halfway down so top artwork breathes)
         Box(
             modifier = Modifier
-                .fillMaxSize()
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .fillMaxHeight(0.54f)
                 .background(TOP10_VIGNETTE_BRUSH)
         )
 
-        // 4. IN-CARD WATERMARK RANK + SEPARATOR + TITLE LOCKUP
+        // 3. UNIFIED BOTTOM-BASELINE RANK + TITLE/LOGO LOCKUP
         Top10WatermarkLockup(
             rank = rankedMovie.rank,
             title = movie.name,
@@ -264,7 +271,7 @@ fun Top10Card(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp)
+                .padding(start = 12.dp, end = 12.dp, bottom = 10.dp)
         )
     }
 }
@@ -280,8 +287,8 @@ private fun Top10WatermarkLockup(
 ) {
     val label = remember(rank) { rank.toString() }
     val isTwoDigit = rank >= 10
-    val fontSize = if (isTwoDigit) 46.sp else 56.sp
-    val letterSpacing = if (isTwoDigit) (-3).sp else 0.sp
+    val fontSize = if (isTwoDigit) 60.sp else 72.sp
+    val letterSpacing = if (isTwoDigit) (-4).sp else 0.sp
     val platformStyle = remember { PlatformTextStyle(includeFontPadding = false) }
     val rankStyle = remember(fontSize, letterSpacing) {
         TextStyle(
@@ -290,6 +297,7 @@ private fun Top10WatermarkLockup(
             lineHeight = fontSize,
             letterSpacing = letterSpacing,
             fontWeight = FontWeight.Black,
+            shadow = TOP10_RANK_SHADOW,
             platformStyle = platformStyle
         )
     }
@@ -297,46 +305,27 @@ private fun Top10WatermarkLockup(
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.Bottom,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
             text = label,
             color = if (isFocused) TOP10_RANK_FOCUSED_COLOR else TOP10_RANK_UNFOCUSED_COLOR,
             style = rankStyle,
             maxLines = 1,
-            softWrap = false
+            softWrap = false,
+            modifier = Modifier.alignBy(FirstBaseline)
         )
 
-        Box(
-            modifier = Modifier
-                .padding(bottom = 4.dp)
-                .width(1.dp)
-                .height(22.dp)
-                .background(
-                    if (isFocused) TOP10_FOCUSED_BORDER_COLOR.copy(alpha = 0.45f)
-                    else Color.White.copy(alpha = 0.22f)
-                )
-        )
+        var isLogoError by remember(logoRequest) { mutableStateOf(false) }
 
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(bottom = 2.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = "TOP 10",
-                color = if (isFocused) TOP10_FOCUSED_BORDER_COLOR.copy(alpha = 0.9f) else Color.White.copy(alpha = 0.55f),
-                fontSize = 8.sp,
-                lineHeight = 10.sp,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 0.8.sp,
-                maxLines = 1
-            )
-
-            var isLogoError by remember(logoRequest) { mutableStateOf(false) }
-
-            if (logoRequest != null && !isLogoError) {
+        if (logoRequest != null && !isLogoError) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(30.dp)
+                    .alignBy { it.measuredHeight },
+                contentAlignment = Alignment.BottomStart
+            ) {
                 AsyncImage(
                     model = logoRequest,
                     imageLoader = imageLoader,
@@ -344,21 +333,23 @@ private fun Top10WatermarkLockup(
                     contentScale = ContentScale.Fit,
                     alignment = Alignment.BottomStart,
                     onError = { isLogoError = true },
-                    modifier = Modifier
-                        .height(22.dp)
-                        .fillMaxWidth()
-                )
-            } else {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    fontSize = 12.sp
+                    modifier = Modifier.fillMaxSize()
                 )
             }
+        } else {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                fontSize = 13.sp,
+                lineHeight = 16.sp,
+                modifier = Modifier
+                    .weight(1f)
+                    .alignBy(FirstBaseline)
+            )
         }
     }
 }

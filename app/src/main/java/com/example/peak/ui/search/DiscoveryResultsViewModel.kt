@@ -28,7 +28,8 @@ class DiscoveryResultsViewModel(
         directorId: Int? = null,
         companyId: Int? = null,
         maxRuntime: Int? = null,
-        movieIds: String? = null
+        movieIds: String? = null,
+        collectionId: Int? = null
     ) {
         val queryKey = listOf(
             title,
@@ -36,7 +37,8 @@ class DiscoveryResultsViewModel(
             directorId?.toString().orEmpty(),
             companyId?.toString().orEmpty(),
             maxRuntime?.toString().orEmpty(),
-            movieIds.orEmpty()
+            movieIds.orEmpty(),
+            collectionId?.toString().orEmpty()
         ).joinToString("|")
 
         if (lastQueryKey == queryKey && _uiState.value.results.isNotEmpty()) return
@@ -53,6 +55,7 @@ class DiscoveryResultsViewModel(
                     .orEmpty()
 
                 val result = when {
+                    collectionId != null -> movieRepository.getCollection(collectionId).map { it.movies }
                     parsedMovieIds.isNotEmpty() -> movieRepository.getMoviesByIds(parsedMovieIds)
                     directorId != null -> movieRepository.getMoviesByDirector(directorId)
                     else -> movieRepository.discoverMoviesFiltered(

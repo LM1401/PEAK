@@ -13,6 +13,7 @@ import com.example.peak.domain.model.LogoSource
 import com.example.peak.domain.model.MediaType
 import com.example.peak.domain.model.Movie
 import com.example.peak.util.PeakLogoLogger
+import com.example.peak.domain.repository.MovieCollection
 import com.example.peak.domain.repository.MovieRepository
 import com.example.peak.domain.repository.MovieListType
 import com.example.peak.domain.repository.TvListType
@@ -55,6 +56,8 @@ class MovieRepositoryImpl(
     // Category Caching
     private val categoryCache = ConcurrentHashMap<String, List<Movie>>()
     private val categoryTimestamps = ConcurrentHashMap<String, Long>()
+    private val collectionCache = ConcurrentHashMap<Int, MovieCollection>()
+    private val collectionTimestamps = ConcurrentHashMap<Int, Long>()
 
     // Alternative Logo Caching
     private val altLogoCache = ConcurrentHashMap<String, com.example.peak.data.provider.AltLogoCacheEntry>()
@@ -336,6 +339,57 @@ class MovieRepositoryImpl(
                 }
             }.awaitAll().filterNotNull()
             Result.success(movies)
+        }
+    }
+
+    override suspend fun getCollection(collectionId: Int): Result<MovieCollection> {
+        collectionCache[collectionId]?.let { cached ->
+            if (!isExpired(collectionTimestamps[collectionId] ?: 0L)) return Result.success(cached)
+        }
+
+        val lockKey = "COLLECTION_$collectionId"
+        return getListMutex(lockKey).withLock {
+            collectionCache[collectionId]?.let { cached ->
+                if (!isExpired(collectionTimestamps[collectionId] ?: 0L)) return@withLock Result.success(cached)
+            }
+
+            val result = SafeApiCall.execute("MovieRepository") {
+                api.getCollectionDetails(collectionId)
+            }
+
+            return@withLock when {
+                result.data != null -> {
+                    val data = result.data
+                    val sortedParts = data.parts.orEmpty()
+                        .sortedBy { it.releaseDate?.takeIf { d -> d.isNotBlank() } ?: "9999-99-99" }
+                    val movies = sortedParts.mapNotNull { it.toMovie(MediaType.MOVIE) }
+                    val posterUrls = movies.map { it.imageUrl }
+                        .filter { it.isNotBlank() }
+                        .ifEmpty {
+                            listOfNotNull(
+                                data.posterPath?.takeIf { it.isNotBlank() }?.let { "https://image.tmdb.org/t/p/w500$it" }
+                            )
+                        }
+                    val backdropUrl = data.backdropPath?.takeIf { it.isNotBlank() }
+                        ?.let { "https://image.tmdb.org/t/p/w1280$it" }
+                        ?: movies.firstOrNull { it.backdropUrl.isNotBlank() }?.backdropUrl
+                        ?: ""
+                    val collection = MovieCollection(
+                        collectionId = data.id,
+                        title = data.name?.takeIf { it.isNotBlank() } ?: "Collection",
+                        filmCount = movies.size,
+                        backdropUrl = backdropUrl,
+                        posterUrls = posterUrls.take(3),
+                        movies = movies
+                    )
+                    collectionCache[collectionId] = collection
+                    collectionTimestamps[collectionId] = System.currentTimeMillis()
+                    updateDetailsCache(movies)
+                    Result.success(collection)
+                }
+                collectionCache[collectionId] != null -> Result.success(collectionCache[collectionId]!!)
+                else -> Result.failure(result.error ?: Exception("Collection not found"))
+            }
         }
     }
 

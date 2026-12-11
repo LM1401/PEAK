@@ -20,6 +20,15 @@ enum class TvListType {
     GENRE
 }
 
+data class MovieCollection(
+    val collectionId: Int,
+    val title: String,
+    val filmCount: Int,
+    val backdropUrl: String,
+    val posterUrls: List<String>,
+    val movies: List<Movie>
+)
+
 /**
  * Interface defining the operations for fetching movie and TV data.
  */
@@ -43,6 +52,8 @@ interface MovieRepository {
         maxRuntime: Int? = null
     ): Result<List<Movie>> = Result.success(emptyList())
     suspend fun getMoviesByIds(movieIds: List<String>): Result<List<Movie>> = Result.success(emptyList())
+    suspend fun getCollection(collectionId: Int): Result<MovieCollection> =
+        Result.failure(UnsupportedOperationException("Not implemented"))
 
     suspend fun getMediaById(id: String, type: MediaType, requireFullDetails: Boolean = false): Result<Movie>
     suspend fun getImdbId(id: String, type: MediaType): Result<String>

@@ -183,10 +183,10 @@ fun Top10Row(
                 contentPadding = PaddingValues(
                     start = startPadding,
                     end = resolvedEndPadding,
-                    top = 4.dp,
-                    bottom = 4.dp
+                    top = 6.dp,
+                    bottom = 6.dp
                 ),
-                horizontalArrangement = Arrangement.spacedBy(20.dp)
+                horizontalArrangement = Arrangement.spacedBy(MoviesConstants.TOP10_CARD_SPACING)
             ) {
                 itemsIndexed(
                     items = items,

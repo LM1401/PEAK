@@ -88,4 +88,9 @@ interface TmdbApi {
     suspend fun getPersonMovieCredits(
         @Path("person_id") personId: Int
     ): com.example.peak.data.remote.dto.TmdbPersonMovieCreditsResponse
+
+    @GET("collection/{collection_id}")
+    suspend fun getCollectionDetails(
+        @Path("collection_id") collectionId: Int
+    ): com.example.peak.data.remote.dto.TmdbCollectionResponse
 }

@@ -160,6 +160,7 @@ class MovieRepositoryImplTest {
         override suspend fun discoverAdvancedSeries(filters: Map<String, String>, page: Int): TmdbResponse = TmdbResponse(emptyList())
         override suspend fun findByExternalId(externalId: String, externalSource: String): com.example.peak.data.remote.dto.TmdbFindResponse = com.example.peak.data.remote.dto.TmdbFindResponse()
         override suspend fun getPersonMovieCredits(personId: Int): com.example.peak.data.remote.dto.TmdbPersonMovieCreditsResponse = com.example.peak.data.remote.dto.TmdbPersonMovieCreditsResponse()
+        override suspend fun getCollectionDetails(collectionId: Int): com.example.peak.data.remote.dto.TmdbCollectionResponse = com.example.peak.data.remote.dto.TmdbCollectionResponse(id = collectionId)
     }
 
     @Test

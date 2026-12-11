@@ -124,7 +124,8 @@ fun PEAKApp() {
                             directorId = filter.directorId,
                             companyId = filter.companyId,
                             maxRuntime = filter.maxRuntime,
-                            movieIds = filter.movieIds
+                            movieIds = filter.movieIds,
+                            collectionId = filter.collectionId
                         )
                     )
                 }
@@ -381,7 +382,7 @@ fun PEAKApp() {
         }
 
         composable(
-            route = "discovery_results/{title}?genreIds={genreIds}&directorId={directorId}&companyId={companyId}&maxRuntime={maxRuntime}&movieIds={movieIds}",
+            route = "discovery_results/{title}?genreIds={genreIds}&directorId={directorId}&companyId={companyId}&maxRuntime={maxRuntime}&movieIds={movieIds}&collectionId={collectionId}",
             arguments = listOf(
                 navArgument("title") { type = NavType.StringType },
                 navArgument("genreIds") {
@@ -408,6 +409,11 @@ fun PEAKApp() {
                     type = NavType.StringType
                     nullable = true
                     defaultValue = null
+                },
+                navArgument("collectionId") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
                 }
             )
         ) { backStackEntry ->
@@ -417,20 +423,22 @@ fun PEAKApp() {
             val companyId = backStackEntry.arguments?.getString("companyId")?.toIntOrNull()
             val maxRuntime = backStackEntry.arguments?.getString("maxRuntime")?.toIntOrNull()
             val movieIds = backStackEntry.arguments?.getString("movieIds")
+            val collectionId = backStackEntry.arguments?.getString("collectionId")?.toIntOrNull()
 
             val viewModel: com.example.peak.ui.search.DiscoveryResultsViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
                 factory = com.example.peak.ui.search.DiscoveryResultsViewModelFactory(movieRepository)
             )
 
             // Load the results once when navigating
-            LaunchedEffect(title, genreIds, directorId, companyId, maxRuntime, movieIds) {
+            LaunchedEffect(title, genreIds, directorId, companyId, maxRuntime, movieIds, collectionId) {
                 viewModel.loadDiscoveryResults(
                     title = title,
                     genreIds = genreIds,
                     directorId = directorId,
                     companyId = companyId,
                     maxRuntime = maxRuntime,
-                    movieIds = movieIds
+                    movieIds = movieIds,
+                    collectionId = collectionId
                 )
             }
 
@@ -460,7 +468,8 @@ private fun buildDiscoveryRoute(
     directorId: Int? = null,
     companyId: Int? = null,
     maxRuntime: Int? = null,
-    movieIds: String? = null
+    movieIds: String? = null,
+    collectionId: Int? = null
 ): String {
     val encodedTitle = android.net.Uri.encode(title)
     val queryParams = buildList {
@@ -469,6 +478,7 @@ private fun buildDiscoveryRoute(
         companyId?.let { add("companyId=$it") }
         maxRuntime?.let { add("maxRuntime=$it") }
         movieIds?.takeIf { it.isNotBlank() }?.let { add("movieIds=${android.net.Uri.encode(it)}") }
+        collectionId?.let { add("collectionId=$it") }
     }
     return if (queryParams.isEmpty()) {
         "discovery_results/$encodedTitle"

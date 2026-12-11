@@ -22,15 +22,20 @@ object MoviesConstants {
     val LANDSCAPE_CARD_CORNER_RADIUS = 10.dp
 
     // Top 10 Composite Cards Geometry (16:9 Landscape Ratio)
-    val TOP10_TOTAL_WIDTH = 190.dp
-    val TOP10_ARTWORK_WIDTH = 190.dp
-    val TOP10_ARTWORK_HEIGHT = 107.dp
-    val TOP10_CARD_SPACING = 16.dp
+    val TOP10_TOTAL_WIDTH = 240.dp
+    val TOP10_ARTWORK_WIDTH = 240.dp
+    val TOP10_ARTWORK_HEIGHT = 135.dp
+    val TOP10_CARD_CORNER_RADIUS = 12.dp
+    val TOP10_CARD_SPACING = 20.dp
 
     // Phase 2 Mixed Card Variations Geometry
     val THEATRICAL_POSTER_WIDTH = 135.dp
     val THEATRICAL_POSTER_HEIGHT = 202.dp
     val THEATRICAL_POSTER_CORNER_RADIUS = 12.dp
+
+    val FRANCHISE_CARD_WIDTH = 168.dp
+    val FRANCHISE_CARD_HEIGHT = 228.dp
+    val FRANCHISE_CARD_CORNER_RADIUS = 12.dp
 
     val STUDIO_HUB_WIDTH = 156.dp
     val STUDIO_HUB_HEIGHT = 76.dp
