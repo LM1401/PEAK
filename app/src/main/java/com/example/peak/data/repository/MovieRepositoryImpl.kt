@@ -19,6 +19,7 @@ import com.example.peak.domain.repository.TvListType
 import com.example.peak.ui.image.HeroLogoTrace
 import com.example.peak.ui.image.hasActualTransparency
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -242,6 +243,99 @@ class MovieRepositoryImpl(
 
                 Result.success(sorted)
             }
+        }
+    }
+
+    override suspend fun getMoviesByDirector(directorId: Int): Result<List<Movie>> {
+        val key = "DIRECTOR_$directorId"
+
+        categoryCache[key]?.let { cached ->
+            if (!isExpired(categoryTimestamps[key] ?: 0L)) return Result.success(cached)
+        }
+
+        return getListMutex(key).withLock {
+            categoryCache[key]?.let { cached ->
+                if (!isExpired(categoryTimestamps[key] ?: 0L)) return@withLock Result.success(cached)
+            }
+
+            val result = SafeApiCall.execute("MovieRepository") {
+                api.getPersonMovieCredits(directorId)
+            }
+
+            return@withLock when {
+                result.data != null -> {
+                    val directedMovies = result.data.crew.orEmpty()
+                        .filter { it.job.equals("Director", ignoreCase = true) }
+                        .distinctBy { it.id }
+                        .sortedByDescending { it.popularity ?: 0.0 }
+                        .map { it.toMovie() }
+                    categoryCache[key] = directedMovies
+                    categoryTimestamps[key] = System.currentTimeMillis()
+                    updateDetailsCache(directedMovies)
+                    Result.success(directedMovies)
+                }
+                categoryCache[key] != null -> Result.success(categoryCache[key]!!)
+                else -> Result.success(emptyList())
+            }
+        }
+    }
+
+    override suspend fun discoverMoviesFiltered(
+        genreIds: String?,
+        companyId: Int?,
+        maxRuntime: Int?
+    ): Result<List<Movie>> {
+        val cleanGenres = genreIds?.trim()?.takeIf { it.isNotEmpty() }
+        val key = "DISCOVER_MOVIES_${cleanGenres.orEmpty()}_${companyId ?: ""}_${maxRuntime ?: ""}"
+
+        categoryCache[key]?.let { cached ->
+            if (!isExpired(categoryTimestamps[key] ?: 0L)) return Result.success(cached)
+        }
+
+        return getListMutex(key).withLock {
+            categoryCache[key]?.let { cached ->
+                if (!isExpired(categoryTimestamps[key] ?: 0L)) return@withLock Result.success(cached)
+            }
+
+            val filters = buildMap {
+                put("vote_count.gte", "200")
+                put("sort_by", "popularity.desc")
+                if (cleanGenres != null) put("with_genres", cleanGenres)
+                if (companyId != null) put("with_companies", companyId.toString())
+                if (maxRuntime != null) put("with_runtime.lte", maxRuntime.toString())
+            }
+
+            val result = SafeApiCall.execute("MovieRepository") {
+                api.discoverAdvancedMovies(filters = filters, page = 1)
+            }
+
+            return@withLock when {
+                result.data != null -> {
+                    val movies = result.data.results
+                        .mapNotNull { it.toMovie(MediaType.MOVIE) }
+                        .distinctBy { it.movieId }
+                    categoryCache[key] = movies
+                    categoryTimestamps[key] = System.currentTimeMillis()
+                    updateDetailsCache(movies)
+                    Result.success(movies)
+                }
+                categoryCache[key] != null -> Result.success(categoryCache[key]!!)
+                else -> Result.success(emptyList())
+            }
+        }
+    }
+
+    override suspend fun getMoviesByIds(movieIds: List<String>): Result<List<Movie>> {
+        val orderedIds = movieIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (orderedIds.isEmpty()) return Result.success(emptyList())
+
+        return coroutineScope {
+            val movies = orderedIds.map { id ->
+                async(Dispatchers.IO) {
+                    getMediaById(id, MediaType.MOVIE, requireFullDetails = false).getOrNull()
+                }
+            }.awaitAll().filterNotNull()
+            Result.success(movies)
         }
     }
 

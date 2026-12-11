@@ -220,7 +220,7 @@ fun CuratedSpotlightCard(
         } else {
             ImageRequest.Builder(context)
                 .data(url)
-                .memoryCacheKey("spotlight_${item.id}_${cardWidthPx}x${cardHeightPx}")
+                .memoryCacheKey("spotlight_${item.id}_${url.hashCode()}_${cardWidthPx}x${cardHeightPx}")
                 .diskCacheKey(url)
                 .size(cardWidthPx, cardHeightPx)
                 .crossfade(false)

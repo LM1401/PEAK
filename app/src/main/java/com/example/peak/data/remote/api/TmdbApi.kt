@@ -83,4 +83,9 @@ interface TmdbApi {
         @Path("external_id") externalId: String,
         @Query("external_source") externalSource: String = "imdb_id"
     ): com.example.peak.data.remote.dto.TmdbFindResponse
+
+    @GET("person/{person_id}/movie_credits")
+    suspend fun getPersonMovieCredits(
+        @Path("person_id") personId: Int
+    ): com.example.peak.data.remote.dto.TmdbPersonMovieCreditsResponse
 }

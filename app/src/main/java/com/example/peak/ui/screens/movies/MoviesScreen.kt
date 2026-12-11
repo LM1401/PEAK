@@ -61,7 +61,7 @@ fun MoviesScreen(
     viewModel: MoviesViewModel,
     onSidebarItemSelected: (SidebarItemType) -> Unit,
     onMovieClick: (Movie) -> Unit,
-    onDiscoveryClick: (String, String) -> Unit = { _, _ -> }
+    onDiscoveryClick: (DiscoveryFilter) -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val rows by viewModel.rows.collectAsState()
@@ -297,7 +297,15 @@ fun MoviesScreen(
                         StudioMoodHubRow(
                             hubs = uiState.studioMoodHubs,
                             onHubClick = { hub ->
-                                onDiscoveryClick(hub.title, hub.genreIds)
+                                onDiscoveryClick(
+                                    DiscoveryFilter(
+                                        title = hub.title,
+                                        genreIds = hub.genreIds,
+                                        directorId = hub.directorId,
+                                        companyId = hub.companyId,
+                                        maxRuntime = hub.maxRuntime
+                                    )
+                                )
                             },
                             rowId = "movies_studio_mood_hubs",
                             onHubFocused = { _, _ ->
@@ -317,7 +325,15 @@ fun MoviesScreen(
                         CuratedSpotlightRow(
                             spotlights = uiState.curatedSpotlights,
                             onSpotlightClick = { spotlight ->
-                                onDiscoveryClick(spotlight.title, spotlight.genreIds)
+                                onDiscoveryClick(
+                                    DiscoveryFilter(
+                                        title = spotlight.title,
+                                        genreIds = spotlight.genreIds,
+                                        directorId = spotlight.directorId,
+                                        companyId = spotlight.companyId,
+                                        maxRuntime = spotlight.maxRuntime
+                                    )
+                                )
                             },
                             rowId = "movies_curated_spotlights",
                             onSpotlightFocused = { _, _ ->
@@ -381,7 +397,12 @@ fun MoviesScreen(
                         DoubleFeatureRow(
                             doubleFeatures = uiState.doubleFeatures,
                             onDoubleFeatureClick = { item ->
-                                onMovieClick(item.firstMovie)
+                                onDiscoveryClick(
+                                    DiscoveryFilter(
+                                        title = item.title,
+                                        movieIds = "${item.firstMovie.movieId},${item.secondMovie.movieId}"
+                                    )
+                                )
                             },
                             rowId = "movies_double_features",
                             onDoubleFeatureFocused = { _, _ ->

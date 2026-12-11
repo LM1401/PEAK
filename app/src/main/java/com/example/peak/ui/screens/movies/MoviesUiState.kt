@@ -68,6 +68,19 @@ data class Top10SectionState(
 )
 
 /**
+ * Navigation payload for filtered Discovery Results queries.
+ */
+@Immutable
+data class DiscoveryFilter(
+    val title: String,
+    val genreIds: String? = null,
+    val directorId: Int? = null,
+    val companyId: Int? = null,
+    val maxRuntime: Int? = null,
+    val movieIds: String? = null
+)
+
+/**
  * Compact dark-glass Studio & Mood Hub tile.
  */
 @Immutable
@@ -75,7 +88,10 @@ data class StudioMoodHubItem(
     val id: String,
     val title: String,
     val tag: String,
-    val genreIds: String,
+    val genreIds: String? = null,
+    val directorId: Int? = null,
+    val companyId: Int? = null,
+    val maxRuntime: Int? = null,
     val accentHex: Long
 )
 
@@ -88,7 +104,11 @@ data class CuratedSpotlightItem(
     val badge: String,
     val title: String,
     val movieCountLabel: String,
-    val genreIds: String,
+    val anchorMovieId: String = "",
+    val genreIds: String? = null,
+    val directorId: Int? = null,
+    val companyId: Int? = null,
+    val maxRuntime: Int? = null,
     val backdropUrl: String? = null
 )
 
@@ -98,6 +118,7 @@ data class CuratedSpotlightItem(
 @Immutable
 data class DoubleFeatureItem(
     val id: String,
+    val tag: String,
     val title: String,
     val firstMovie: Movie,
     val secondMovie: Movie

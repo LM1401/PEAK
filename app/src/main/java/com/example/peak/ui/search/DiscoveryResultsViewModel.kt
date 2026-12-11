@@ -20,14 +20,48 @@ class DiscoveryResultsViewModel(
     private val _uiState = MutableStateFlow(DiscoveryResultsState())
     val uiState: StateFlow<DiscoveryResultsState> = _uiState.asStateFlow()
 
-    fun loadDiscoveryResults(title: String, genreIds: String) {
-        if (_uiState.value.title == title && _uiState.value.results.isNotEmpty()) return
+    private var lastQueryKey: String? = null
+
+    fun loadDiscoveryResults(
+        title: String,
+        genreIds: String? = null,
+        directorId: Int? = null,
+        companyId: Int? = null,
+        maxRuntime: Int? = null,
+        movieIds: String? = null
+    ) {
+        val queryKey = listOf(
+            title,
+            genreIds.orEmpty(),
+            directorId?.toString().orEmpty(),
+            companyId?.toString().orEmpty(),
+            maxRuntime?.toString().orEmpty(),
+            movieIds.orEmpty()
+        ).joinToString("|")
+
+        if (lastQueryKey == queryKey && _uiState.value.results.isNotEmpty()) return
+        lastQueryKey = queryKey
 
         _uiState.value = DiscoveryResultsState(title = title, isLoading = true)
 
         viewModelScope.launch {
             try {
-                val result = movieRepository.discoverMedia(genreIds)
+                val parsedMovieIds = movieIds
+                    ?.split(",")
+                    ?.map { it.trim() }
+                    ?.filter { it.isNotEmpty() }
+                    .orEmpty()
+
+                val result = when {
+                    parsedMovieIds.isNotEmpty() -> movieRepository.getMoviesByIds(parsedMovieIds)
+                    directorId != null -> movieRepository.getMoviesByDirector(directorId)
+                    else -> movieRepository.discoverMoviesFiltered(
+                        genreIds = genreIds,
+                        companyId = companyId,
+                        maxRuntime = maxRuntime
+                    )
+                }
+
                 if (result.isSuccess) {
                     _uiState.value = _uiState.value.copy(
                         results = result.getOrNull() ?: emptyList(),

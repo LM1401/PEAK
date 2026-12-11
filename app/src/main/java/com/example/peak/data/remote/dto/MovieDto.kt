@@ -22,6 +22,24 @@ data class TmdbFindResponse(
     @SerializedName("tv_results") val tvResults: List<TmdbMovie>? = null
 )
 
+data class TmdbPersonMovieCreditsResponse(
+    val id: Int? = null,
+    val cast: List<TmdbPersonMovieCredit>? = null,
+    val crew: List<TmdbPersonMovieCredit>? = null
+)
+
+data class TmdbPersonMovieCredit(
+    val id: Int,
+    val title: String? = null,
+    @SerializedName("poster_path") val posterPath: String? = null,
+    @SerializedName("backdrop_path") val backdropPath: String? = null,
+    val overview: String? = null,
+    @SerializedName("vote_average") val voteAverage: Double? = null,
+    @SerializedName("release_date") val releaseDate: String? = null,
+    val popularity: Double? = null,
+    val job: String? = null
+)
+
 data class TmdbMovie(
     val id: Int,
     val title: String?,
@@ -160,6 +178,21 @@ fun TmdbMovie.toMovie(defaultMediaType: MediaType = MediaType.MOVIE): Movie? {
         description = overview ?: "Experience the latest trending story. Now streaming on PEAK.",
         rating = voteAverage?.let { String.format(java.util.Locale.US, "%.1f", it) } ?: "",
         year = releaseYear,
+        videoUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4",
+        isEnriched = false
+    )
+}
+
+fun TmdbPersonMovieCredit.toMovie(): Movie {
+    return Movie(
+        movieId = id.toString(),
+        mediaType = MediaType.MOVIE,
+        name = title ?: "Unknown Title",
+        imageUrl = posterPath?.takeIf { it.isNotBlank() }?.let { "https://image.tmdb.org/t/p/w500$it" } ?: "",
+        backdropUrl = backdropPath?.takeIf { it.isNotBlank() }?.let { "https://image.tmdb.org/t/p/w1280$it" } ?: "",
+        description = overview ?: "Experience the latest trending story. Now streaming on PEAK.",
+        rating = voteAverage?.let { String.format(java.util.Locale.US, "%.1f", it) } ?: "",
+        year = releaseDate?.take(4) ?: "",
         videoUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4",
         isEnriched = false
     )

@@ -116,8 +116,17 @@ fun PEAKApp() {
                 onMovieClick = { movie ->
                     navController.navigate("detail/${movie.movieId}/${movie.mediaType.name}")
                 },
-                onDiscoveryClick = { title, genreIds ->
-                    navController.navigate("discovery_results/${android.net.Uri.encode(title)}/$genreIds")
+                onDiscoveryClick = { filter ->
+                    navController.navigate(
+                        buildDiscoveryRoute(
+                            title = filter.title,
+                            genreIds = filter.genreIds,
+                            directorId = filter.directorId,
+                            companyId = filter.companyId,
+                            maxRuntime = filter.maxRuntime,
+                            movieIds = filter.movieIds
+                        )
+                    )
                 }
             )
         }
@@ -363,7 +372,7 @@ fun PEAKApp() {
                     navController.navigate("detail/${item.movieId}/${item.mediaType.name}")
                 },
                 onDiscoveryClick = { title, genreIds ->
-                    navController.navigate("discovery_results/$title/$genreIds")
+                    navController.navigate(buildDiscoveryRoute(title = title, genreIds = genreIds))
                 },
                 onLearnMoreClick = {
                     navController.navigate("all_genres")
@@ -372,24 +381,59 @@ fun PEAKApp() {
         }
 
         composable(
-            route = "discovery_results/{title}/{genreIds}",
+            route = "discovery_results/{title}?genreIds={genreIds}&directorId={directorId}&companyId={companyId}&maxRuntime={maxRuntime}&movieIds={movieIds}",
             arguments = listOf(
                 navArgument("title") { type = NavType.StringType },
-                navArgument("genreIds") { type = NavType.StringType }
+                navArgument("genreIds") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+                navArgument("directorId") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+                navArgument("companyId") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+                navArgument("maxRuntime") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+                navArgument("movieIds") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                }
             )
         ) { backStackEntry ->
             val title = backStackEntry.arguments?.getString("title") ?: "Results"
-            val genreIds = backStackEntry.arguments?.getString("genreIds") ?: ""
-            
+            val genreIds = backStackEntry.arguments?.getString("genreIds")
+            val directorId = backStackEntry.arguments?.getString("directorId")?.toIntOrNull()
+            val companyId = backStackEntry.arguments?.getString("companyId")?.toIntOrNull()
+            val maxRuntime = backStackEntry.arguments?.getString("maxRuntime")?.toIntOrNull()
+            val movieIds = backStackEntry.arguments?.getString("movieIds")
+
             val viewModel: com.example.peak.ui.search.DiscoveryResultsViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
                 factory = com.example.peak.ui.search.DiscoveryResultsViewModelFactory(movieRepository)
             )
-            
+
             // Load the results once when navigating
-            LaunchedEffect(title, genreIds) {
-                viewModel.loadDiscoveryResults(title, genreIds)
+            LaunchedEffect(title, genreIds, directorId, companyId, maxRuntime, movieIds) {
+                viewModel.loadDiscoveryResults(
+                    title = title,
+                    genreIds = genreIds,
+                    directorId = directorId,
+                    companyId = companyId,
+                    maxRuntime = maxRuntime,
+                    movieIds = movieIds
+                )
             }
-            
+
             com.example.peak.ui.search.DiscoveryResultsScreen(
                 viewModel = viewModel,
                 onSidebarItemSelected = onSidebarItemSelected,
@@ -403,9 +447,32 @@ fun PEAKApp() {
             com.example.peak.ui.search.AllGenresScreen(
                 onSidebarItemSelected = onSidebarItemSelected,
                 onGenreClick = { title, genreIds ->
-                    navController.navigate("discovery_results/$title/$genreIds")
+                    navController.navigate(buildDiscoveryRoute(title = title, genreIds = genreIds))
                 }
             )
         }
+    }
+}
+
+private fun buildDiscoveryRoute(
+    title: String,
+    genreIds: String? = null,
+    directorId: Int? = null,
+    companyId: Int? = null,
+    maxRuntime: Int? = null,
+    movieIds: String? = null
+): String {
+    val encodedTitle = android.net.Uri.encode(title)
+    val queryParams = buildList {
+        genreIds?.takeIf { it.isNotBlank() }?.let { add("genreIds=${android.net.Uri.encode(it)}") }
+        directorId?.let { add("directorId=$it") }
+        companyId?.let { add("companyId=$it") }
+        maxRuntime?.let { add("maxRuntime=$it") }
+        movieIds?.takeIf { it.isNotBlank() }?.let { add("movieIds=${android.net.Uri.encode(it)}") }
+    }
+    return if (queryParams.isEmpty()) {
+        "discovery_results/$encodedTitle"
+    } else {
+        "discovery_results/$encodedTitle?${queryParams.joinToString("&")}"
     }
 }

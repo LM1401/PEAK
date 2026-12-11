@@ -355,12 +355,13 @@ fun DoubleFeatureCard(
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Text(
-                            text = "DOUBLE FEATURE",
+                            text = item.tag,
                             color = if (isFocused) MOVIES_FOCUSED_CYAN else Color.White.copy(alpha = 0.85f),
                             fontSize = 7.sp,
                             fontWeight = FontWeight.ExtraBold,
                             letterSpacing = 0.8.sp,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 

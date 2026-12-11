@@ -36,6 +36,13 @@ interface MovieRepository {
     
     suspend fun searchMulti(query: String): Result<List<Movie>>
     suspend fun discoverMedia(genreIds: String): Result<List<Movie>>
+    suspend fun getMoviesByDirector(directorId: Int): Result<List<Movie>> = Result.success(emptyList())
+    suspend fun discoverMoviesFiltered(
+        genreIds: String? = null,
+        companyId: Int? = null,
+        maxRuntime: Int? = null
+    ): Result<List<Movie>> = Result.success(emptyList())
+    suspend fun getMoviesByIds(movieIds: List<String>): Result<List<Movie>> = Result.success(emptyList())
 
     suspend fun getMediaById(id: String, type: MediaType, requireFullDetails: Boolean = false): Result<Movie>
     suspend fun getImdbId(id: String, type: MediaType): Result<String>
