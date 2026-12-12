@@ -5,7 +5,6 @@ import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
@@ -25,6 +24,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
@@ -45,6 +45,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
@@ -63,11 +65,16 @@ import com.example.peak.ui.screens.movies.RankedMovie
 import kotlinx.coroutines.launch
 
 private val TOP10_ARTWORK_SHAPE = RoundedCornerShape(MoviesConstants.TOP10_CARD_CORNER_RADIUS)
-private val TOP10_BADGE_SHAPE = RoundedCornerShape(6.dp)
-private val TOP10_BADGE_BG = Color(0xCC040B16)
-private val TOP10_BADGE_UNFOCUSED_BORDER = Color(0x33FFFFFF)
 private val TOP10_ARTWORK_BG = Color(0xFF040B16)
 private val TOP10_FOCUSED_BORDER_COLOR = Color(0xFF00D2FF)
+private val TOP10_RANK_UNFOCUSED_COLOR = Color(0xE6FFFFFF)
+private val TOP10_DIVIDER_UNFOCUSED_COLOR = Color(0x4DFFFFFF)
+private val TOP10_DIVIDER_FOCUSED_COLOR = Color(0x8000D2FF)
+private val TOP10_RANK_SHADOW = Shadow(
+    color = Color(0xCC040B16),
+    offset = Offset(0f, 2f),
+    blurRadius = 6f
+)
 private val TOP10_FOCUSED_GLOW_COLOR = TOP10_FOCUSED_BORDER_COLOR.copy(alpha = 0.45f)
 private val TOP10_FOCUSED_BORDER = BorderStroke(2.dp, TOP10_FOCUSED_BORDER_COLOR)
 private val TOP10_UNFOCUSED_BORDER = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
@@ -253,7 +260,7 @@ fun Top10Card(
                 .background(TOP10_VIGNETTE_BRUSH)
         )
 
-        // 3. BOTTOM-LEFT DARK-GLASS RANK BADGE (#1..#10) + LOGO / TITLE LOCKUP
+        // 3. SUPER CLEAN TYPOGRAPHY LOCKUP (1..10 + 1.dp divider + logo/title)
         Top10BottomBadgeLockup(
             rank = rankedMovie.rank,
             title = movie.name,
@@ -277,34 +284,40 @@ private fun Top10BottomBadgeLockup(
     isFocused: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val badgeText = remember(rank) { "#$rank" }
+    val rankText = remember(rank) { rank.toString() }
+    val platformStyle = remember { PlatformTextStyle(includeFontPadding = false) }
+    val rankStyle = remember {
+        TextStyle(
+            fontSize = 27.sp,
+            lineHeight = 27.sp,
+            fontWeight = FontWeight.ExtraBold,
+            shadow = TOP10_RANK_SHADOW,
+            platformStyle = platformStyle
+        )
+    }
 
     Row(
         modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        verticalAlignment = Alignment.CenterVertically
     ) {
+        Text(
+            text = rankText,
+            color = if (isFocused) TOP10_FOCUSED_BORDER_COLOR else TOP10_RANK_UNFOCUSED_COLOR,
+            style = rankStyle,
+            maxLines = 1,
+            softWrap = false
+        )
+
+        Spacer(modifier = Modifier.width(9.dp))
+
         Box(
             modifier = Modifier
-                .background(TOP10_BADGE_BG, TOP10_BADGE_SHAPE)
-                .border(
-                    width = 1.dp,
-                    color = if (isFocused) TOP10_FOCUSED_BORDER_COLOR else TOP10_BADGE_UNFOCUSED_BORDER,
-                    shape = TOP10_BADGE_SHAPE
-                )
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = badgeText,
-                color = if (isFocused) TOP10_FOCUSED_BORDER_COLOR else Color.White,
-                fontSize = 13.sp,
-                lineHeight = 15.sp,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 1,
-                softWrap = false
-            )
-        }
+                .width(1.dp)
+                .height(21.dp)
+                .background(if (isFocused) TOP10_DIVIDER_FOCUSED_COLOR else TOP10_DIVIDER_UNFOCUSED_COLOR)
+        )
+
+        Spacer(modifier = Modifier.width(9.dp))
 
         var isLogoError by remember(logoRequest) { mutableStateOf(false) }
 

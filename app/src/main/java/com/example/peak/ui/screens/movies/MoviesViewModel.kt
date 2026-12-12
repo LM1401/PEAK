@@ -17,6 +17,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -44,8 +45,9 @@ class MoviesViewModel(
     val rows = _apiRowsMap.map { map ->
         val priorityOrder = listOf(
             "movies_trending", "movies_popular", "movies_now_playing",
-            "movies_top_rated", "movies_action", "movies_comedy",
-            "movies_scifi", "movies_horror", "movies_thriller",
+            "movies_top_rated", "movies_action", "movies_scifi",
+            "movies_crime_thrillers", "movies_horror", "movies_comedy",
+            "movies_animation", "movies_drama", "movies_war_history"
         )
         priorityOrder.mapNotNull { map[it] }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -67,11 +69,15 @@ class MoviesViewModel(
 
     // Bounded curated spotlight, franchise & double-feature fetching + in-memory cache
     private val curatedFetchSemaphore = Semaphore(4)
+    private val lowerTierSemaphore = Semaphore(4)
     private val curatedMovieCache = ConcurrentHashMap<String, Movie>()
     private val franchiseCache = ConcurrentHashMap<Int, FranchiseCollectionItem>()
     private var curatedSpotlightsJob: Job? = null
     private var doubleFeaturesJob: Job? = null
     private var franchiseCollectionsJob: Job? = null
+    private var lowerTierJob: Job? = null
+    @Volatile
+    private var activeEditorialSpecs: List<EditorialRowSpec> = emptyList()
 
     private data class DoubleFeatureSpec(
         val id: String,
@@ -87,15 +93,101 @@ class MoviesViewModel(
         val fallbackFilmCount: Int
     )
 
+    private data class GenreRowSpec(
+        val id: String,
+        val title: String,
+        val genreId: String
+    )
+
+    private data class EditorialRowSpec(
+        val id: String,
+        val title: String,
+        val filters: Map<String, String>
+    )
+
     companion object {
         private const val EAGER_LOGO_PREFETCH_COUNT = 12
         private const val PREFETCH_BATCH_SIZE = 6
         private val ENRICH_FLUSH_WINDOW = 120.milliseconds
         private const val MILLIS_PER_DAY = 86_400_000L
         private const val DAILY_DOUBLE_FEATURE_COUNT = 8
+        private const val DAILY_EDITORIAL_ROW_COUNT = 3
+        private const val STANDARD_ROW_PAGES = 2
         private const val NOLAN_DIRECTOR_ID = 525
         private const val A24_COMPANY_ID = 41077
         private const val QUICK_WATCH_MAX_RUNTIME_MIN = 95
+
+        private val LOWER_GENRE_SPECS = listOf(
+            GenreRowSpec("movies_action", "Action & Adventure", "28"),
+            GenreRowSpec("movies_scifi", "Sci-Fi & Cyberpunk", "878"),
+            GenreRowSpec("movies_crime_thrillers", "Crime & Thrillers", "80|53"),
+            GenreRowSpec("movies_horror", "Horror & Supernatural", "27"),
+            GenreRowSpec("movies_comedy", "Comedy", "35"),
+            GenreRowSpec("movies_animation", "Animation & Family", "16"),
+            GenreRowSpec("movies_drama", "Drama", "18"),
+            GenreRowSpec("movies_war_history", "War & History", "10752|36")
+        )
+
+        private val CURATED_EDITORIAL_ROW_POOL = listOf(
+            EditorialRowSpec(
+                id = "editorial_90s",
+                title = "90s Classics",
+                filters = mapOf(
+                    "primary_release_date.gte" to "1990-01-01",
+                    "primary_release_date.lte" to "1999-12-31",
+                    "vote_count.gte" to "1000",
+                    "sort_by" to "vote_average.desc"
+                )
+            ),
+            EditorialRowSpec(
+                id = "editorial_2000s",
+                title = "2000s Essentials",
+                filters = mapOf(
+                    "primary_release_date.gte" to "2000-01-01",
+                    "primary_release_date.lte" to "2009-12-31",
+                    "vote_count.gte" to "1000",
+                    "sort_by" to "vote_average.desc"
+                )
+            ),
+            EditorialRowSpec(
+                id = "editorial_80s",
+                title = "80s Retro",
+                filters = mapOf(
+                    "primary_release_date.gte" to "1980-01-01",
+                    "primary_release_date.lte" to "1989-12-31",
+                    "vote_count.gte" to "500",
+                    "sort_by" to "vote_average.desc"
+                )
+            ),
+            EditorialRowSpec(
+                id = "editorial_british",
+                title = "British Cinema",
+                filters = mapOf(
+                    "with_origin_country" to "GB",
+                    "vote_count.gte" to "300",
+                    "sort_by" to "popularity.desc"
+                )
+            ),
+            EditorialRowSpec(
+                id = "editorial_hidden_gems",
+                title = "Hidden Gems",
+                filters = mapOf(
+                    "vote_average.gte" to "7.5",
+                    "vote_count.gte" to "150",
+                    "vote_count.lte" to "1200",
+                    "sort_by" to "vote_average.desc"
+                )
+            ),
+            EditorialRowSpec(
+                id = "editorial_quick_watches",
+                title = "Quick Watches (Under 95 Mins)",
+                filters = mapOf(
+                    "with_runtime.lte" to "95",
+                    "vote_count.gte" to "500",
+                    "sort_by" to "vote_average.desc"
+                )
+            )
+        )
 
         private val CURATED_SPOTLIGHT_TEMPLATES = listOf(
             CuratedSpotlightItem(
@@ -387,7 +479,17 @@ class MoviesViewModel(
         }
     }
 
+    private fun selectDailyEditorialSpecs(): List<EditorialRowSpec> {
+        val daySeed = System.currentTimeMillis() / MILLIS_PER_DAY
+        return CURATED_EDITORIAL_ROW_POOL
+            .shuffled(kotlin.random.Random(daySeed))
+            .take(DAILY_EDITORIAL_ROW_COUNT)
+    }
+
     fun fetchMovies() {
+        val dailyEditorialSpecs = selectDailyEditorialSpecs()
+        activeEditorialSpecs = dailyEditorialSpecs
+
         _uiState.update { current ->
             current.copy(
                 loading = true,
@@ -397,9 +499,10 @@ class MoviesViewModel(
             )
         }
 
-        // 1. PRIMARY: Trending Movies (drives Hero, Trending Row, and initial focus)
-        viewModelScope.launch {
-            repository.getTrendingMovies().onSuccess { movies ->
+        // ANCHORED TOP TIER (Loads immediately on startup)
+        // 1. Trending Movies (Hero + Trending Row)
+        val trendingJob = viewModelScope.launch {
+            repository.getMoviesMultiPage(MovieListType.TRENDING, pages = STANDARD_ROW_PAGES).onSuccess { movies ->
                 val featuredList = movies.take(7)
                 _uiState.update { current ->
                     current.copy(
@@ -430,8 +533,8 @@ class MoviesViewModel(
             }
         }
 
-        // 2. SECONDARY: Popular Movies (drives Top 10 list with 1-based ranks)
-        viewModelScope.launch {
+        // 2. Popular Movies (Top 10 in the UK Today - 10 items)
+        val popularJob = viewModelScope.launch {
             repository.getMovies(MovieListType.POPULAR).onSuccess { movies ->
                 updateRow("movies_popular", "Popular Movies", movies)
             }.onFailure { error ->
@@ -443,25 +546,52 @@ class MoviesViewModel(
             }
         }
 
-        // 3. TERTIARY: Status Categories (Now Playing, Top Rated)
-        viewModelScope.launch {
-            repository.getMovies(MovieListType.NOW_PLAYING).onSuccess { updateRow("movies_now_playing", "Now Playing", it) }
-            repository.getMovies(MovieListType.TOP_RATED).onSuccess { updateRow("movies_top_rated", "Top Rated", it) }
+        // 3. In Cinemas Now (Theatrical Posters) & Critically Acclaimed
+        val nowPlayingJob = viewModelScope.launch {
+            repository.getMoviesMultiPage(MovieListType.NOW_PLAYING, pages = STANDARD_ROW_PAGES)
+                .onSuccess { updateRow("movies_now_playing", "In Cinemas Now", it) }
+        }
+        val topRatedJob = viewModelScope.launch {
+            repository.getMoviesMultiPage(MovieListType.TOP_RATED, pages = STANDARD_ROW_PAGES)
+                .onSuccess { updateRow("movies_top_rated", "Critically Acclaimed", it) }
         }
 
-        // 4. QUATERNARY: Genre Rows (Action, Comedy, Sci-Fi, Horror, Thriller)
-        viewModelScope.launch {
-            repository.getMovies(MovieListType.GENRE, "28").onSuccess { updateRow("movies_action", "Action", it) }
-            repository.getMovies(MovieListType.GENRE, "35").onSuccess { updateRow("movies_comedy", "Comedy", it) }
-            repository.getMovies(MovieListType.GENRE, "878").onSuccess { updateRow("movies_scifi", "Sci-Fi & Fantasy", it) }
-            repository.getMovies(MovieListType.GENRE, "27").onSuccess { updateRow("movies_horror", "Horror", it) }
-            repository.getMovies(MovieListType.GENRE, "53").onSuccess { updateRow("movies_thriller", "Thriller", it) }
-        }
-
-        // 5. CURATED: Anchor spotlight covers, franchise collections & daily-rotating double features
-        loadCuratedSpotlights()
+        // 4. Collections & Franchises (Top Tier)
         loadFranchiseCollections()
-        loadDoubleFeatures()
+
+        // PACED LOWER TIER (Launches quietly on Dispatchers.IO bounded by Semaphore(4) right after top tier emits)
+        lowerTierJob?.cancel()
+        lowerTierJob = viewModelScope.launch(Dispatchers.IO) {
+            joinAll(trendingJob, popularJob, nowPlayingJob, topRatedJob)
+
+            loadDoubleFeatures()
+            loadCuratedSpotlights()
+
+            val lowerTasks = LOWER_GENRE_SPECS.map { spec ->
+                async {
+                    lowerTierSemaphore.withPermit {
+                        repository.getMoviesMultiPage(MovieListType.GENRE, spec.genreId, pages = STANDARD_ROW_PAGES)
+                            .onSuccess { movies ->
+                                if (movies.isNotEmpty()) {
+                                    updateRow(spec.id, spec.title, movies)
+                                }
+                            }
+                    }
+                }
+            } + dailyEditorialSpecs.map { spec ->
+                async {
+                    lowerTierSemaphore.withPermit {
+                        repository.discoverMoviesAdvanced(spec.id, spec.filters, pages = STANDARD_ROW_PAGES)
+                            .onSuccess { movies ->
+                                if (movies.isNotEmpty()) {
+                                    updateRow(spec.id, spec.title, movies)
+                                }
+                            }
+                    }
+                }
+            }
+            lowerTasks.awaitAll()
+        }
     }
 
     /**
@@ -652,11 +782,11 @@ class MoviesViewModel(
         val top10Ids = top10Movies.mapTo(mutableSetOf()) { it.movieId }
 
         val rawTrending = rawMap["movies_trending"]?.movies.orEmpty()
-        val dedupedTrending = (if (top10Ids.isNotEmpty()) {
+        val dedupedTrending = if (top10Ids.isNotEmpty()) {
             rawTrending.filterNot { it.movieId in top10Ids }
         } else {
             rawTrending
-        }).take(20)
+        }
         val trendingIds = dedupedTrending.mapTo(mutableSetOf()) { it.movieId }
 
         val dedupedMap = LinkedHashMap<String, Row>()
@@ -670,17 +800,15 @@ class MoviesViewModel(
         val heroAndTopIds = top10Ids + trendingIds
         var prevRowIds: Set<String> = heroAndTopIds
 
-        val lowerOrder = listOf(
+        val orderedLowerIds = listOf(
             "movies_now_playing",
-            "movies_top_rated",
-            "movies_action",
-            "movies_comedy",
-            "movies_scifi",
-            "movies_horror",
-            "movies_thriller"
-        )
+            "movies_top_rated"
+        ) + LOWER_GENRE_SPECS.map { it.id }
 
-        for (rowId in lowerOrder) {
+        val editorialIds = activeEditorialSpecs.map { it.id }
+        val allLowerIds = orderedLowerIds + editorialIds
+
+        for (rowId in allLowerIds) {
             val rawRow = rawMap[rowId] ?: continue
             val exclusion = if (rowId == "movies_now_playing") {
                 heroAndTopIds
@@ -695,18 +823,16 @@ class MoviesViewModel(
                     if (adjOnly.size >= 6) adjOnly else rawRow.movies
                 }
                 else -> filtered.ifEmpty { rawRow.movies.filterNot { it.movieId in top10Ids } }
-            }.take(20)
+            }
 
             dedupedMap[rowId] = rawRow.copy(movies = finalMovies)
             prevRowIds = finalMovies.mapTo(mutableSetOf()) { it.movieId }
         }
 
         _apiRowsMap.value = dedupedMap
-        val orderedList = listOf(
-            "movies_trending", "movies_popular", "movies_now_playing",
-            "movies_top_rated", "movies_action", "movies_comedy",
-            "movies_scifi", "movies_horror", "movies_thriller"
-        ).mapNotNull { dedupedMap[it] }
+        val orderedList = (listOf("movies_trending", "movies_popular") + orderedLowerIds)
+            .mapNotNull { dedupedMap[it] }
+        val editorialList = editorialIds.mapNotNull { dedupedMap[it] }
 
         _uiState.update { current ->
             val top10Items = top10Movies.mapIndexed { index, movie ->
@@ -724,10 +850,11 @@ class MoviesViewModel(
                     current.top10State
                 },
                 categoryRows = orderedList,
+                editorialRows = editorialList,
                 rows = orderedList
             )
         }
-        return orderedList
+        return orderedList + editorialList
     }
 
     fun onMovieFocused(rowId: String, movie: Movie) {

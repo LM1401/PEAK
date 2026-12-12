@@ -43,6 +43,11 @@ interface MovieRepository {
     suspend fun getTrendingSeries(): Result<List<Movie>>
     
     suspend fun getMovies(type: MovieListType, genreId: String? = null): Result<List<Movie>>
+    suspend fun getMoviesMultiPage(
+        type: MovieListType,
+        genreId: String? = null,
+        pages: Int = 2
+    ): Result<List<Movie>> = if (type == MovieListType.TRENDING) getTrendingMovies() else getMovies(type, genreId)
     suspend fun getSeries(type: TvListType, genreId: String? = null): Result<List<Movie>>
     
     suspend fun searchMulti(query: String): Result<List<Movie>>
@@ -52,6 +57,11 @@ interface MovieRepository {
         genreIds: String? = null,
         companyId: Int? = null,
         maxRuntime: Int? = null
+    ): Result<List<Movie>> = Result.success(emptyList())
+    suspend fun discoverMoviesAdvanced(
+        cacheKey: String,
+        filters: Map<String, String>,
+        pages: Int = 2
     ): Result<List<Movie>> = Result.success(emptyList())
     suspend fun getMoviesByIds(movieIds: List<String>): Result<List<Movie>> = Result.success(emptyList())
     suspend fun getCollection(collectionId: Int): Result<MovieCollection> =

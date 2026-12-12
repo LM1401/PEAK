@@ -160,6 +160,7 @@ data class MoviesUiState(
     val doubleFeatures: List<DoubleFeatureItem> = emptyList(),
     val franchiseCollections: List<FranchiseCollectionItem> = emptyList(),
     val categoryRows: List<Row> = emptyList(),
+    val editorialRows: List<Row> = emptyList(),
     val loading: Boolean = false,
     val selectedMovie: Movie? = null,
     // Backwards compatibility field for existing MoviesScreen

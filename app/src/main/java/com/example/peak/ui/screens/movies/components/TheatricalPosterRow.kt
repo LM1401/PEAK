@@ -85,7 +85,11 @@ fun TheatricalPosterRow(
     if (movies.isEmpty()) return
 
     val listState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
     val itemRequesters = remember(rowId) { mutableMapOf<Int, FocusRequester>() }
+    val firstItemRequester = remember(rowId) {
+        FocusRequester().also { itemRequesters[0] = it }
+    }
     val lastFocusedIndex = remember(rowId) { mutableIntStateOf(-1) }
 
     val currentOnMovieFocused by rememberUpdatedState(onMovieFocused)
@@ -163,18 +167,29 @@ fun TheatricalPosterRow(
                     key = { _, movie -> "${rowId}_${movie.movieId}" },
                     contentType = { _, _ -> "theatrical_poster_card" }
                 ) { index, movie ->
-                    val cardRequester = remember(rowId, index) {
-                        FocusRequester().also { itemRequesters[index] = it }
+                    val cardRequester = if (index == 0) {
+                        firstItemRequester
+                    } else {
+                        remember(rowId, index) {
+                            FocusRequester().also { itemRequesters[index] = it }
+                        }
                     }
 
                     TheatricalPosterCard(
                         movie = movie,
                         focusRequester = cardRequester,
-                        modifier = Modifier.focusProperties {
-                            if (index == 0 && navFocusRequester != null) {
-                                left = navFocusRequester
-                            }
-                        },
+                        modifier = Modifier
+                            .dpadRightWrapAround(
+                                isLastItem = index == movies.lastIndex && movies.size > 1,
+                                listState = listState,
+                                firstItemFocusRequester = firstItemRequester,
+                                coroutineScope = coroutineScope
+                            )
+                            .focusProperties {
+                                if (index == 0 && navFocusRequester != null) {
+                                    left = navFocusRequester
+                                }
+                            },
                         onFocus = { focusedMovie ->
                             lastFocusedIndex.intValue = index
                             focusMemoryManager?.saveFocus(rowId, index.toString())

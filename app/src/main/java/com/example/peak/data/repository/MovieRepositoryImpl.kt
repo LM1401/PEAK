@@ -23,7 +23,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -52,6 +54,9 @@ class MovieRepositoryImpl(
     private val listMutexMap = ConcurrentHashMap<String, Mutex>()
 
     private val movieDetailsCache = ConcurrentHashMap<String, Movie>()
+
+    // Bounded multi-page fetch semaphore
+    private val multiPageSemaphore = Semaphore(4)
 
     // Category Caching
     private val categoryCache = ConcurrentHashMap<String, List<Movie>>()
@@ -426,6 +431,114 @@ class MovieRepositoryImpl(
                     categoryTimestamps[key] = System.currentTimeMillis()
                     updateDetailsCache(movies)
                     Result.success(movies)
+                }
+                categoryCache[key] != null -> Result.success(categoryCache[key]!!)
+                else -> Result.success(emptyList())
+            }
+        }
+    }
+
+    override suspend fun getMoviesMultiPage(
+        type: MovieListType,
+        genreId: String?,
+        pages: Int
+    ): Result<List<Movie>> {
+        val clampedPages = pages.coerceAtLeast(1)
+        if (clampedPages == 1) return getMovies(type, genreId)
+
+        val key = if (type == MovieListType.GENRE) {
+            "MOVIE_GENRE_${genreId.orEmpty()}_P$clampedPages"
+        } else {
+            "MOVIE_${type.name}_P$clampedPages"
+        }
+
+        categoryCache[key]?.let { cached ->
+            if (!isExpired(categoryTimestamps[key] ?: 0L)) return Result.success(cached)
+        }
+
+        return getListMutex(key).withLock {
+            categoryCache[key]?.let { cached ->
+                if (!isExpired(categoryTimestamps[key] ?: 0L)) return@withLock Result.success(cached)
+            }
+
+            val pageResults = coroutineScope {
+                (1..clampedPages).map { page ->
+                    async(Dispatchers.IO) {
+                        multiPageSemaphore.withPermit {
+                            SafeApiCall.execute("MovieRepository") {
+                                when (type) {
+                                    MovieListType.TRENDING -> api.getTrending(page)
+                                    MovieListType.POPULAR -> api.getPopularMovies(page)
+                                    MovieListType.NOW_PLAYING -> api.getNowPlayingMovies(page)
+                                    MovieListType.TOP_RATED -> api.getTopRatedMovies(page)
+                                    MovieListType.GENRE -> api.discoverMovies(genreId ?: "", page)
+                                }
+                            }
+                        }
+                    }
+                }.awaitAll()
+            }
+
+            val combined = pageResults
+                .mapNotNull { it.data?.results }
+                .flatten()
+                .mapNotNull { it.toMovie(MediaType.MOVIE) }
+                .distinctBy { it.movieId }
+
+            return@withLock when {
+                combined.isNotEmpty() -> {
+                    categoryCache[key] = combined
+                    categoryTimestamps[key] = System.currentTimeMillis()
+                    updateDetailsCache(combined)
+                    Result.success(combined)
+                }
+                categoryCache[key] != null -> Result.success(categoryCache[key]!!)
+                else -> Result.success(emptyList())
+            }
+        }
+    }
+
+    override suspend fun discoverMoviesAdvanced(
+        cacheKey: String,
+        filters: Map<String, String>,
+        pages: Int
+    ): Result<List<Movie>> {
+        val clampedPages = pages.coerceAtLeast(1)
+        val key = "DISCOVER_ADV_${cacheKey}_P$clampedPages"
+
+        categoryCache[key]?.let { cached ->
+            if (!isExpired(categoryTimestamps[key] ?: 0L)) return Result.success(cached)
+        }
+
+        return getListMutex(key).withLock {
+            categoryCache[key]?.let { cached ->
+                if (!isExpired(categoryTimestamps[key] ?: 0L)) return@withLock Result.success(cached)
+            }
+
+            val pageResults = coroutineScope {
+                (1..clampedPages).map { page ->
+                    async(Dispatchers.IO) {
+                        multiPageSemaphore.withPermit {
+                            SafeApiCall.execute("MovieRepository") {
+                                api.discoverAdvancedMovies(filters = filters, page = page)
+                            }
+                        }
+                    }
+                }.awaitAll()
+            }
+
+            val combined = pageResults
+                .mapNotNull { it.data?.results }
+                .flatten()
+                .mapNotNull { it.toMovie(MediaType.MOVIE) }
+                .distinctBy { it.movieId }
+
+            return@withLock when {
+                combined.isNotEmpty() -> {
+                    categoryCache[key] = combined
+                    categoryTimestamps[key] = System.currentTimeMillis()
+                    updateDetailsCache(combined)
+                    Result.success(combined)
                 }
                 categoryCache[key] != null -> Result.success(categoryCache[key]!!)
                 else -> Result.success(emptyList())

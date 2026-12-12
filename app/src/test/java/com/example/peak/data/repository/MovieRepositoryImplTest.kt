@@ -132,7 +132,7 @@ class MovieRepositoryImplTest {
         private val movieDetailResult: suspend (String) -> TmdbMovie = { throw Exception("Movie not found") },
         private val tvDetailResult: suspend (String) -> TmdbMovie = { throw Exception("TV show not found") }
     ) : TmdbApi {
-        override suspend fun getTrending(): TmdbResponse = TmdbResponse(emptyList())
+        override suspend fun getTrending(page: Int): TmdbResponse = TmdbResponse(emptyList())
         override suspend fun getTrendingTv(): TmdbResponse = TmdbResponse(emptyList())
 
         override suspend fun getMovieDetails(
@@ -147,10 +147,10 @@ class MovieRepositoryImplTest {
             includeImageLanguage: String?
         ): TmdbMovie = tvDetailResult(append)
 
-        override suspend fun getPopularMovies(): TmdbResponse = TmdbResponse(emptyList())
-        override suspend fun getTopRatedMovies(): TmdbResponse = TmdbResponse(emptyList())
-        override suspend fun getNowPlayingMovies(): TmdbResponse = TmdbResponse(emptyList())
-        override suspend fun discoverMovies(genreId: String): TmdbResponse = TmdbResponse(emptyList())
+        override suspend fun getPopularMovies(page: Int): TmdbResponse = TmdbResponse(emptyList())
+        override suspend fun getTopRatedMovies(page: Int): TmdbResponse = TmdbResponse(emptyList())
+        override suspend fun getNowPlayingMovies(page: Int): TmdbResponse = TmdbResponse(emptyList())
+        override suspend fun discoverMovies(genreId: String, page: Int): TmdbResponse = TmdbResponse(emptyList())
         override suspend fun searchMulti(query: String): TmdbResponse = TmdbResponse(emptyList())
         override suspend fun getPopularSeries(): TmdbResponse = TmdbResponse(emptyList())
         override suspend fun getTopRatedSeries(): TmdbResponse = TmdbResponse(emptyList())

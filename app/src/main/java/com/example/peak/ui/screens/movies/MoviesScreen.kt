@@ -158,19 +158,9 @@ fun MoviesScreen(
         }
     }
 
-    val nowPlayingMovies = remember(rows) {
-        rows.firstOrNull { it.id == "movies_now_playing" }?.movies.orEmpty()
-    }
-    val topRatedRow = remember(rows) {
-        rows.firstOrNull { it.id == "movies_top_rated" }
-    }
-    val genreRows = remember(rows) {
-        rows.filterNot {
-            it.id == "movies_trending" ||
-                it.id == "movies_popular" ||
-                it.id == "movies_now_playing" ||
-                it.id == "movies_top_rated"
-        }
+    val rowsById = remember(rows) { rows.associateBy { it.id } }
+    val nowPlayingMovies = remember(rowsById) {
+        rowsById["movies_now_playing"]?.movies.orEmpty()
     }
 
     val screenWidthDp = LocalConfiguration.current.screenWidthDp.dp
@@ -292,7 +282,30 @@ fun MoviesScreen(
                     }
                 }
 
-                // 4. COLLECTIONS & FRANCHISES (Layered franchise cards)
+                // 4. TRENDING MOVIES (16:9 stills)
+                val trendingItems = uiState.trendingState.items
+                if (trendingItems.isNotEmpty()) {
+                    item(key = "movies_trending", contentType = "landscape_row") {
+                        MovieLandscapeRow(
+                            rowId = "movies_trending",
+                            title = "Trending Movies",
+                            movies = trendingItems,
+                            onMovieFocused = { rowId, movie ->
+                                hasUserNavigated = true
+                                viewModel.onMovieFocused(rowId, movie)
+                            },
+                            onMovieSelected = viewModel::onMovieSelected,
+                            onMovieClick = onMovieClick,
+                            navFocusRequester = navFocusRequester,
+                            focusMemoryManager = focusMemoryManager,
+                            startPadding = MOVIES_INNER_START_PADDING,
+                            endPadding = landscapeEndPadding,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+
+                // 5. COLLECTIONS & FRANCHISES (Layered franchise cards)
                 if (uiState.franchiseCollections.isNotEmpty()) {
                     item(key = "movies_franchises", contentType = "franchises") {
                         FranchiseCollectionRow(
@@ -317,7 +330,30 @@ fun MoviesScreen(
                     }
                 }
 
-                // 5. STUDIO & MOOD HUBS (Compact dark-glass tiles)
+                // 6. CRITICALLY ACCLAIMED (16:9 stills)
+                val topRatedRow = rowsById["movies_top_rated"]
+                if (topRatedRow != null && topRatedRow.movies.isNotEmpty()) {
+                    item(key = "movies_top_rated", contentType = "landscape_row") {
+                        MovieLandscapeRow(
+                            rowId = "movies_top_rated",
+                            title = "Critically Acclaimed",
+                            movies = topRatedRow.movies,
+                            onMovieFocused = { rowId, movie ->
+                                hasUserNavigated = true
+                                viewModel.onMovieFocused(rowId, movie)
+                            },
+                            onMovieSelected = viewModel::onMovieSelected,
+                            onMovieClick = onMovieClick,
+                            navFocusRequester = navFocusRequester,
+                            focusMemoryManager = focusMemoryManager,
+                            startPadding = MOVIES_INNER_START_PADDING,
+                            endPadding = landscapeEndPadding,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+
+                // 7. STUDIO & MOOD HUBS (Compact dark-glass tiles)
                 if (uiState.studioMoodHubs.isNotEmpty()) {
                     item(key = "movies_studio_mood_hubs", contentType = "studio_mood_hubs") {
                         StudioMoodHubRow(
@@ -345,7 +381,120 @@ fun MoviesScreen(
                     }
                 }
 
-                // 6. DIRECTOR & CURATED SPOTLIGHTS (21:9 editorial cards)
+                // 8. ACTION & ADVENTURE (16:9 stills)
+                rowsById["movies_action"]?.takeIf { it.movies.isNotEmpty() }?.let { row ->
+                    item(key = row.id, contentType = "landscape_row") {
+                        MovieLandscapeRow(
+                            rowId = row.id,
+                            title = row.title,
+                            movies = row.movies,
+                            onMovieFocused = { rowId, movie ->
+                                hasUserNavigated = true
+                                viewModel.onMovieFocused(rowId, movie)
+                            },
+                            onMovieSelected = viewModel::onMovieSelected,
+                            onMovieClick = onMovieClick,
+                            navFocusRequester = navFocusRequester,
+                            focusMemoryManager = focusMemoryManager,
+                            startPadding = MOVIES_INNER_START_PADDING,
+                            endPadding = landscapeEndPadding,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+
+                // 9. SCI-FI & CYBERPUNK (16:9 stills)
+                rowsById["movies_scifi"]?.takeIf { it.movies.isNotEmpty() }?.let { row ->
+                    item(key = row.id, contentType = "landscape_row") {
+                        MovieLandscapeRow(
+                            rowId = row.id,
+                            title = row.title,
+                            movies = row.movies,
+                            onMovieFocused = { rowId, movie ->
+                                hasUserNavigated = true
+                                viewModel.onMovieFocused(rowId, movie)
+                            },
+                            onMovieSelected = viewModel::onMovieSelected,
+                            onMovieClick = onMovieClick,
+                            navFocusRequester = navFocusRequester,
+                            focusMemoryManager = focusMemoryManager,
+                            startPadding = MOVIES_INNER_START_PADDING,
+                            endPadding = landscapeEndPadding,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+
+                // 10. DOUBLE FEATURES (True duologies & double bills)
+                if (uiState.doubleFeatures.isNotEmpty()) {
+                    item(key = "movies_double_features", contentType = "double_features") {
+                        DoubleFeatureRow(
+                            doubleFeatures = uiState.doubleFeatures,
+                            onDoubleFeatureClick = { item ->
+                                onDiscoveryClick(
+                                    DiscoveryFilter(
+                                        title = item.headline,
+                                        movieIds = "${item.firstMovie.movieId},${item.secondMovie.movieId}"
+                                    )
+                                )
+                            },
+                            rowId = "movies_double_features",
+                            onDoubleFeatureFocused = { _, _ ->
+                                hasUserNavigated = true
+                            },
+                            navFocusRequester = navFocusRequester,
+                            focusMemoryManager = focusMemoryManager,
+                            startPadding = MOVIES_INNER_START_PADDING,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+
+                // 11. CRIME & THRILLERS (16:9 stills)
+                rowsById["movies_crime_thrillers"]?.takeIf { it.movies.isNotEmpty() }?.let { row ->
+                    item(key = row.id, contentType = "landscape_row") {
+                        MovieLandscapeRow(
+                            rowId = row.id,
+                            title = row.title,
+                            movies = row.movies,
+                            onMovieFocused = { rowId, movie ->
+                                hasUserNavigated = true
+                                viewModel.onMovieFocused(rowId, movie)
+                            },
+                            onMovieSelected = viewModel::onMovieSelected,
+                            onMovieClick = onMovieClick,
+                            navFocusRequester = navFocusRequester,
+                            focusMemoryManager = focusMemoryManager,
+                            startPadding = MOVIES_INNER_START_PADDING,
+                            endPadding = landscapeEndPadding,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+
+                // 12. HORROR & SUPERNATURAL (16:9 stills)
+                rowsById["movies_horror"]?.takeIf { it.movies.isNotEmpty() }?.let { row ->
+                    item(key = row.id, contentType = "landscape_row") {
+                        MovieLandscapeRow(
+                            rowId = row.id,
+                            title = row.title,
+                            movies = row.movies,
+                            onMovieFocused = { rowId, movie ->
+                                hasUserNavigated = true
+                                viewModel.onMovieFocused(rowId, movie)
+                            },
+                            onMovieSelected = viewModel::onMovieSelected,
+                            onMovieClick = onMovieClick,
+                            navFocusRequester = navFocusRequester,
+                            focusMemoryManager = focusMemoryManager,
+                            startPadding = MOVIES_INNER_START_PADDING,
+                            endPadding = landscapeEndPadding,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+
+                // 13. DIRECTOR & CURATED SPOTLIGHTS (21:9 editorial cards)
                 if (uiState.curatedSpotlights.isNotEmpty()) {
                     item(key = "movies_curated_spotlights", contentType = "curated_spotlights") {
                         CuratedSpotlightRow(
@@ -373,78 +522,38 @@ fun MoviesScreen(
                     }
                 }
 
-                // 7. TRENDING MOVIES (16:9 stills)
-                val trendingItems = uiState.trendingState.items
-                if (trendingItems.isNotEmpty()) {
-                    item(key = "movies_trending", contentType = "landscape_row") {
-                        MovieLandscapeRow(
-                            rowId = "movies_trending",
-                            title = "Trending Movies",
-                            movies = trendingItems,
-                            onMovieFocused = { rowId, movie ->
-                                hasUserNavigated = true
-                                viewModel.onMovieFocused(rowId, movie)
-                            },
-                            onMovieSelected = viewModel::onMovieSelected,
-                            onMovieClick = onMovieClick,
-                            navFocusRequester = navFocusRequester,
-                            focusMemoryManager = focusMemoryManager,
-                            startPadding = MOVIES_INNER_START_PADDING,
-                            endPadding = landscapeEndPadding,
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                // 14–17. COMEDY, ANIMATION & FAMILY, DRAMA, WAR & HISTORY (16:9 stills)
+                listOf(
+                    "movies_comedy",
+                    "movies_animation",
+                    "movies_drama",
+                    "movies_war_history"
+                ).forEach { genreRowId ->
+                    rowsById[genreRowId]?.takeIf { it.movies.isNotEmpty() }?.let { row ->
+                        item(key = row.id, contentType = "landscape_row") {
+                            MovieLandscapeRow(
+                                rowId = row.id,
+                                title = row.title,
+                                movies = row.movies,
+                                onMovieFocused = { rowId, movie ->
+                                    hasUserNavigated = true
+                                    viewModel.onMovieFocused(rowId, movie)
+                                },
+                                onMovieSelected = viewModel::onMovieSelected,
+                                onMovieClick = onMovieClick,
+                                navFocusRequester = navFocusRequester,
+                                focusMemoryManager = focusMemoryManager,
+                                startPadding = MOVIES_INNER_START_PADDING,
+                                endPadding = landscapeEndPadding,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
                 }
 
-                // 8. DOUBLE FEATURES (True duologies & double bills)
-                if (uiState.doubleFeatures.isNotEmpty()) {
-                    item(key = "movies_double_features", contentType = "double_features") {
-                        DoubleFeatureRow(
-                            doubleFeatures = uiState.doubleFeatures,
-                            onDoubleFeatureClick = { item ->
-                                onDiscoveryClick(
-                                    DiscoveryFilter(
-                                        title = item.headline,
-                                        movieIds = "${item.firstMovie.movieId},${item.secondMovie.movieId}"
-                                    )
-                                )
-                            },
-                            rowId = "movies_double_features",
-                            onDoubleFeatureFocused = { _, _ ->
-                                hasUserNavigated = true
-                            },
-                            navFocusRequester = navFocusRequester,
-                            focusMemoryManager = focusMemoryManager,
-                            startPadding = MOVIES_INNER_START_PADDING,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-
-                // 9. REMAINING GENRE ROWS (16:9 stills)
-                if (topRatedRow != null && topRatedRow.movies.isNotEmpty()) {
-                    item(key = "movies_top_rated", contentType = "landscape_row") {
-                        MovieLandscapeRow(
-                            rowId = "movies_top_rated",
-                            title = "Critically Acclaimed",
-                            movies = topRatedRow.movies,
-                            onMovieFocused = { rowId, movie ->
-                                hasUserNavigated = true
-                                viewModel.onMovieFocused(rowId, movie)
-                            },
-                            onMovieSelected = viewModel::onMovieSelected,
-                            onMovieClick = onMovieClick,
-                            navFocusRequester = navFocusRequester,
-                            focusMemoryManager = focusMemoryManager,
-                            startPadding = MOVIES_INNER_START_PADDING,
-                            endPadding = landscapeEndPadding,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-
+                // 18–20. DAILY ROTATING EDITORIAL & ERA ROWS (16:9 stills)
                 items(
-                    items = genreRows,
+                    items = uiState.editorialRows,
                     key = { it.id },
                     contentType = { "landscape_row" }
                 ) { row ->

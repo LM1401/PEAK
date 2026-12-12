@@ -71,7 +71,11 @@ fun StudioMoodHubRow(
     if (hubs.isEmpty()) return
 
     val listState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
     val itemRequesters = remember(rowId) { mutableMapOf<Int, FocusRequester>() }
+    val firstItemRequester = remember(rowId) {
+        FocusRequester().also { itemRequesters[0] = it }
+    }
     val lastFocusedIndex = remember(rowId) { mutableIntStateOf(-1) }
 
     val currentOnHubClick by rememberUpdatedState(onHubClick)
@@ -137,18 +141,29 @@ fun StudioMoodHubRow(
                     key = { _, item -> item.id },
                     contentType = { _, _ -> "studio_mood_hub_card" }
                 ) { index, hubItem ->
-                    val cardRequester = remember(rowId, index) {
-                        FocusRequester().also { itemRequesters[index] = it }
+                    val cardRequester = if (index == 0) {
+                        firstItemRequester
+                    } else {
+                        remember(rowId, index) {
+                            FocusRequester().also { itemRequesters[index] = it }
+                        }
                     }
 
                     StudioMoodHubCard(
                         item = hubItem,
                         focusRequester = cardRequester,
-                        modifier = Modifier.focusProperties {
-                            if (index == 0 && navFocusRequester != null) {
-                                left = navFocusRequester
-                            }
-                        },
+                        modifier = Modifier
+                            .dpadRightWrapAround(
+                                isLastItem = index == hubs.lastIndex && hubs.size > 1,
+                                listState = listState,
+                                firstItemFocusRequester = firstItemRequester,
+                                coroutineScope = coroutineScope
+                            )
+                            .focusProperties {
+                                if (index == 0 && navFocusRequester != null) {
+                                    left = navFocusRequester
+                                }
+                            },
                         onFocus = { focusedItem ->
                             lastFocusedIndex.intValue = index
                             focusMemoryManager?.saveFocus(rowId, index.toString())

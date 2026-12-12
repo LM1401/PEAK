@@ -16,6 +16,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -66,7 +67,11 @@ fun MovieLandscapeRow(
     if (movies.isEmpty()) return
 
     val listState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
     val itemRequesters = remember(rowId) { mutableMapOf<Int, FocusRequester>() }
+    val firstItemRequester = remember(rowId, getRequester) {
+        (getRequester?.invoke(rowId, 0) ?: FocusRequester()).also { itemRequesters[0] = it }
+    }
     val lastFocusedIndex = remember(rowId) { mutableIntStateOf(-1) }
 
     val currentOnMovieFocused by rememberUpdatedState(onMovieFocused)
@@ -171,10 +176,14 @@ fun MovieLandscapeRow(
                     key = { _, movie -> "${rowId}_${movie.movieId}" },
                     contentType = { _, _ -> "landscape_card" }
                 ) { index, movie ->
-                    val cardRequester = remember(rowId, index, getRequester) {
-                        val requester = getRequester?.invoke(rowId, index) ?: FocusRequester()
-                        itemRequesters[index] = requester
-                        requester
+                    val cardRequester = if (index == 0) {
+                        firstItemRequester
+                    } else {
+                        remember(rowId, index, getRequester) {
+                            val requester = getRequester?.invoke(rowId, index) ?: FocusRequester()
+                            itemRequesters[index] = requester
+                            requester
+                        }
                     }
                     val prevCardRequester = if (index > 0) getRequester?.invoke(rowId, index - 1) else null
                     val nextCardRequester = if (index < movies.size - 1) getRequester?.invoke(rowId, index + 1) else null
@@ -185,18 +194,25 @@ fun MovieLandscapeRow(
                     MovieLandscapeCard(
                         movie = movie,
                         focusRequester = cardRequester,
-                        modifier = Modifier.focusProperties {
-                            if (index == 0) {
-                                left = navFocusRequester ?: left
-                            } else if (prevCardRequester != null) {
-                                left = prevCardRequester
-                            }
-                            if (nextCardRequester != null) {
-                                right = nextCardRequester
-                            }
-                            if (upRequester != null) up = upRequester
-                            if (downRequester != null) down = downRequester
-                        },
+                        modifier = Modifier
+                            .dpadRightWrapAround(
+                                isLastItem = index == movies.lastIndex && movies.size > 1,
+                                listState = listState,
+                                firstItemFocusRequester = firstItemRequester,
+                                coroutineScope = coroutineScope
+                            )
+                            .focusProperties {
+                                if (index == 0) {
+                                    left = navFocusRequester ?: left
+                                } else if (prevCardRequester != null) {
+                                    left = prevCardRequester
+                                }
+                                if (nextCardRequester != null) {
+                                    right = nextCardRequester
+                                }
+                                if (upRequester != null) up = upRequester
+                                if (downRequester != null) down = downRequester
+                            },
                         onFocus = { focusedMovie ->
                             lastFocusedIndex.intValue = index
                             focusMemoryManager?.saveFocus(rowId, index.toString())

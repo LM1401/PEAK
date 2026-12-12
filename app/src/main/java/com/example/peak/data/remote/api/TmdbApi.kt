@@ -12,7 +12,9 @@ import retrofit2.http.QueryMap
  */
 interface TmdbApi {
     @GET("trending/movie/week")
-    suspend fun getTrending(): TmdbResponse
+    suspend fun getTrending(
+        @Query("page") page: Int = 1
+    ): TmdbResponse
 
     @GET("trending/tv/week")
     suspend fun getTrendingTv(): TmdbResponse
@@ -33,17 +35,24 @@ interface TmdbApi {
 
     // MOVIE CATEGORIES
     @GET("movie/popular")
-    suspend fun getPopularMovies(): TmdbResponse
+    suspend fun getPopularMovies(
+        @Query("page") page: Int = 1
+    ): TmdbResponse
 
     @GET("movie/top_rated")
-    suspend fun getTopRatedMovies(): TmdbResponse
+    suspend fun getTopRatedMovies(
+        @Query("page") page: Int = 1
+    ): TmdbResponse
 
     @GET("movie/now_playing")
-    suspend fun getNowPlayingMovies(): TmdbResponse
+    suspend fun getNowPlayingMovies(
+        @Query("page") page: Int = 1
+    ): TmdbResponse
 
     @GET("discover/movie")
     suspend fun discoverMovies(
-        @Query("with_genres") genreId: String
+        @Query("with_genres") genreId: String,
+        @Query("page") page: Int = 1
     ): TmdbResponse
 
     @GET("search/multi")

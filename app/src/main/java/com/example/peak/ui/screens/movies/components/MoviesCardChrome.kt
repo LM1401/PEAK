@@ -7,9 +7,12 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
@@ -21,6 +24,11 @@ import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.invalidateDraw
@@ -33,6 +41,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.peak.ui.screens.home.HomeConstants
 import com.example.peak.ui.screens.movies.MoviesConstants
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
 internal val MOVIES_FOCUSED_CYAN = Color(0xFF00D2FF)
 internal val MOVIES_FOCUSED_GLOW = MOVIES_FOCUSED_CYAN.copy(alpha = 0.45f)
@@ -82,6 +92,28 @@ internal fun rememberMoviesRowEndPadding(cardWidth: Dp, startPadding: Dp): Dp {
     return remember(screenWidthDp, cardWidth, startPadding) {
         (screenWidthDp - HomeConstants.HOME_SIDEBAR_WIDTH - cardWidth - startPadding)
             .coerceAtLeast(MoviesConstants.CONTENT_END_PADDING)
+    }
+}
+
+internal fun Modifier.dpadRightWrapAround(
+    isLastItem: Boolean,
+    listState: LazyListState,
+    firstItemFocusRequester: FocusRequester,
+    coroutineScope: CoroutineScope
+): Modifier {
+    if (!isLastItem) return this
+    return this.onKeyEvent { keyEvent ->
+        if (keyEvent.type == KeyEventType.KeyDown && keyEvent.key == Key.DirectionRight) {
+            coroutineScope.launch {
+                listState.scrollToItem(0)
+                withFrameNanos { }
+                withFrameNanos { }
+                runCatching { firstItemFocusRequester.requestFocus() }
+            }
+            true
+        } else {
+            false
+        }
     }
 }
 
