@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -182,6 +183,7 @@ fun CinematicTitleView(
                     contentDescription = title,
                     contentScale = ContentScale.Fit,
                     alignment = alignment,
+                    filterQuality = FilterQuality.Medium,
                     onSuccess = {
                         isLogoLoaded = true
                         isLogoError = false

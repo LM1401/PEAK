@@ -23,7 +23,7 @@ object ImageWarmingManager {
     private val inFlightKeys = ConcurrentHashMap.newKeySet<String>()
     private val inFlightDisposables = ConcurrentHashMap<String, coil.request.Disposable>()
     private val inFlightJobs = ConcurrentHashMap<String, Job>()
-    private val SHARED_TRANSFORMATION = AutoTrimTransparentBordersTransformation()
+    private val SHARED_TRANSFORMATION = LogoLegibilityTransformation()
 
     fun cancelWarming(movie: Movie, cancelBackdropOnly: Boolean = false) {
         val baseKey = "${movie.mediaType.name}_${movie.movieId}"
@@ -138,7 +138,7 @@ object ImageWarmingManager {
 
     /**
      * Warms only the title logo so focus enrichment can trigger it without repeating poster work.
-     * Applies AutoTrimTransparentBordersTransformation with compound memory cache keys to ensure memory cache parity.
+     * Applies LogoLegibilityTransformation with compound memory cache keys to ensure memory cache parity.
      */
     internal fun warmLogo(
         context: Context,

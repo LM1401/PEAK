@@ -22,6 +22,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Shadow
@@ -334,6 +335,7 @@ private fun Top10BottomBadgeLockup(
                     contentDescription = title,
                     contentScale = ContentScale.Fit,
                     alignment = Alignment.CenterStart,
+                    filterQuality = FilterQuality.Medium,
                     onError = { isLogoError = true },
                     modifier = Modifier.fillMaxSize()
                 )

@@ -34,6 +34,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
@@ -54,6 +55,7 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.*
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import coil.size.Scale
 import com.example.peak.domain.model.Movie
 import com.example.peak.ui.image.LogoLegibilityTransformation
 import com.example.peak.ui.image.PeakImageLoader
@@ -124,8 +126,6 @@ fun MoviesHeroSection(
     val density = LocalDensity.current
     val backdropWidthPx = remember(density) { with(density) { 780.dp.roundToPx() }.coerceAtLeast(1) }
     val backdropHeightPx = remember(density) { with(density) { HERO_CARD_HEIGHT.roundToPx() }.coerceAtLeast(1) }
-    val logoWidthPx = remember(density) { with(density) { 360.dp.roundToPx() }.coerceAtLeast(1) }
-    val logoHeightPx = remember(density) { with(density) { 58.dp.roundToPx() }.coerceAtLeast(1) }
 
     Box(
         modifier = modifier
@@ -157,8 +157,6 @@ fun MoviesHeroSection(
                     imageLoader = imageLoader,
                     backdropWidthPx = backdropWidthPx,
                     backdropHeightPx = backdropHeightPx,
-                    logoWidthPx = logoWidthPx,
-                    logoHeightPx = logoHeightPx,
                     technicalFlags = technicalFlags
                 )
             } else if (heroState.isLoading) {
@@ -347,8 +345,6 @@ private fun HeroSpotlightSlide(
     imageLoader: coil.ImageLoader,
     backdropWidthPx: Int,
     backdropHeightPx: Int,
-    logoWidthPx: Int,
-    logoHeightPx: Int,
     technicalFlags: TechnicalQualityFlags
 ) {
     val context = LocalContext.current
@@ -368,7 +364,7 @@ private fun HeroSpotlightSlide(
     }
 
     var isLogoError by remember(movie.titleLogoUrl, movie.movieId) { mutableStateOf(false) }
-    val logoRequest = remember(movie.titleLogoUrl, movie.movieId, logoWidthPx, logoHeightPx) {
+    val logoRequest = remember(movie.titleLogoUrl, movie.movieId) {
         val url = movie.titleLogoUrl
         if (url.isNullOrBlank()) {
             null
@@ -376,9 +372,10 @@ private fun HeroSpotlightSlide(
             val memoryKey = PeakImageLoader.getLogoMemoryCacheKey(url, HERO_LOGO_TRANSFORMATION.cacheKey)
             ImageRequest.Builder(context)
                 .data(url)
-                .memoryCacheKey("${memoryKey}_${logoWidthPx}x${logoHeightPx}")
+                .memoryCacheKey("${memoryKey}_640x240")
                 .diskCacheKey(url)
-                .size(logoWidthPx, logoHeightPx)
+                .size(640, 240)
+                .scale(Scale.FIT)
                 .transformations(HERO_LOGO_TRANSFORMATION)
                 .crossfade(false)
                 .allowHardware(true)
@@ -466,6 +463,7 @@ private fun HeroSpotlightSlide(
                     contentDescription = movie.name,
                     contentScale = ContentScale.Fit,
                     alignment = Alignment.CenterStart,
+                    filterQuality = FilterQuality.Medium,
                     onError = { isLogoError = true },
                     modifier = Modifier
                         .heightIn(max = 58.dp)
