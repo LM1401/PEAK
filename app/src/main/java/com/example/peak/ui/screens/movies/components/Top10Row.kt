@@ -13,11 +13,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -45,6 +47,7 @@ import com.example.peak.ui.focus.FocusMemoryManager
 import com.example.peak.ui.screens.home.HomeConstants
 import com.example.peak.ui.screens.movies.MoviesConstants
 import com.example.peak.ui.screens.movies.Top10SectionState
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
  * Top 10 Ranked Movie Carousel.
@@ -66,6 +69,7 @@ fun Top10Row(
     getNextRowRequester: ((Int) -> FocusRequester?)? = null,
     getPrevRowRequester: ((Int) -> FocusRequester?)? = null,
     focusMemoryManager: FocusMemoryManager? = null,
+    onPrefetchLogos: ((List<Int>) -> Unit)? = null,
     startPadding: Dp = MoviesConstants.CONTENT_START_PADDING,
     endPadding: Dp? = null
 ) {
@@ -80,9 +84,43 @@ fun Top10Row(
     }
     val lastFocusedIndex = remember(rowId) { mutableIntStateOf(-1) }
 
+    val currentItems by rememberUpdatedState(items)
     val currentOnMovieFocused by rememberUpdatedState(onMovieFocused)
     val currentOnMovieSelected by rememberUpdatedState(onMovieSelected)
     val currentOnMovieClick by rememberUpdatedState(onMovieClick)
+    val currentOnPrefetchLogos by rememberUpdatedState(onPrefetchLogos)
+
+    LaunchedEffect(listState, rowId) {
+        if (currentOnPrefetchLogos == null) return@LaunchedEffect
+        snapshotFlow {
+            val visible = listState.layoutInfo.visibleItemsInfo
+            val list = currentItems
+            if (visible.isEmpty() || list.isEmpty()) {
+                emptyList()
+            } else {
+                val first = visible.first().index.coerceAtLeast(0)
+                val last = visible.last().index
+                val maxIndex = minOf(list.lastIndex, last + 5)
+                if (first > maxIndex) {
+                    emptyList()
+                } else {
+                    (first..maxIndex).mapNotNull { idx ->
+                        list.getOrNull(idx)
+                            ?.movie
+                            ?.takeIf { it.titleLogoUrl.isNullOrBlank() && !it.isEnriched }
+                            ?.movieId
+                            ?.toIntOrNull()
+                    }
+                }
+            }
+        }
+            .distinctUntilChanged()
+            .collect { ids ->
+                if (ids.isNotEmpty()) {
+                    currentOnPrefetchLogos?.invoke(ids)
+                }
+            }
+    }
 
     val density = LocalDensity.current
     val screenWidthDp = LocalConfiguration.current.screenWidthDp.dp

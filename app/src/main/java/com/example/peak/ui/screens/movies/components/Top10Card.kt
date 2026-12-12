@@ -58,7 +58,7 @@ import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.peak.domain.model.Movie
-import com.example.peak.ui.image.AutoTrimTransparentBordersTransformation
+import com.example.peak.ui.image.LogoLegibilityTransformation
 import com.example.peak.ui.image.PeakImageLoader
 import com.example.peak.ui.screens.movies.MoviesConstants
 import com.example.peak.ui.screens.movies.RankedMovie
@@ -78,9 +78,9 @@ private val TOP10_RANK_SHADOW = Shadow(
 private val TOP10_FOCUSED_GLOW_COLOR = TOP10_FOCUSED_BORDER_COLOR.copy(alpha = 0.45f)
 private val TOP10_FOCUSED_BORDER = BorderStroke(2.dp, TOP10_FOCUSED_BORDER_COLOR)
 private val TOP10_UNFOCUSED_BORDER = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
-private val TOP10_LOGO_TRANSFORMATION = AutoTrimTransparentBordersTransformation()
+private val TOP10_LOGO_TRANSFORMATION = LogoLegibilityTransformation()
 private val TOP10_VIGNETTE_BRUSH = Brush.verticalGradient(
-    colors = listOf(Color.Transparent, Color(0xB3040B16), Color(0xFF040B16))
+    colors = listOf(Color.Transparent, Color(0x99040B16), Color(0xE6040B16))
 )
 private val SELECT_KEY_CODES = intArrayOf(
     AndroidKeyEvent.KEYCODE_DPAD_CENTER,
@@ -128,7 +128,7 @@ fun Top10Card(
     val artworkWidthPx = remember(density) { with(density) { MoviesConstants.TOP10_ARTWORK_WIDTH.roundToPx() }.coerceAtLeast(1) }
     val artworkHeightPx = remember(density) { with(density) { MoviesConstants.TOP10_ARTWORK_HEIGHT.roundToPx() }.coerceAtLeast(1) }
     val logoWidthPx = remember(density) { with(density) { 150.dp.roundToPx() }.coerceAtLeast(1) }
-    val logoHeightPx = remember(density) { with(density) { 30.dp.roundToPx() }.coerceAtLeast(1) }
+    val logoHeightPx = remember(density) { with(density) { 26.dp.roundToPx() }.coerceAtLeast(1) }
     val showGlow = isFocused && !isPressed && glowBlurRadiusPx > 0f
     val borderStroke = if (isFocused || isPressed) TOP10_FOCUSED_BORDER else TOP10_UNFOCUSED_BORDER
 
@@ -251,12 +251,12 @@ fun Top10Card(
             modifier = Modifier.fillMaxSize()
         )
 
-        // 2. BOTTOM-UP GRADIENT SCRIM (starts halfway down so top artwork breathes)
+        // 2. BOTTOM-UP GRADIENT SCRIM (smoothly fades over lower ~45% of the card)
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .fillMaxHeight(0.54f)
+                .fillMaxHeight(0.46f)
                 .background(TOP10_VIGNETTE_BRUSH)
         )
 
@@ -270,7 +270,7 @@ fun Top10Card(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
-                .padding(10.dp)
+                .padding(start = 7.dp, bottom = 7.dp, end = 10.dp)
         )
     }
 }
@@ -288,8 +288,8 @@ private fun Top10BottomBadgeLockup(
     val platformStyle = remember { PlatformTextStyle(includeFontPadding = false) }
     val rankStyle = remember {
         TextStyle(
-            fontSize = 27.sp,
-            lineHeight = 27.sp,
+            fontSize = 23.sp,
+            lineHeight = 23.sp,
             fontWeight = FontWeight.ExtraBold,
             shadow = TOP10_RANK_SHADOW,
             platformStyle = platformStyle
@@ -308,16 +308,16 @@ private fun Top10BottomBadgeLockup(
             softWrap = false
         )
 
-        Spacer(modifier = Modifier.width(9.dp))
+        Spacer(modifier = Modifier.width(7.dp))
 
         Box(
             modifier = Modifier
                 .width(1.dp)
-                .height(21.dp)
+                .height(17.dp)
                 .background(if (isFocused) TOP10_DIVIDER_FOCUSED_COLOR else TOP10_DIVIDER_UNFOCUSED_COLOR)
         )
 
-        Spacer(modifier = Modifier.width(9.dp))
+        Spacer(modifier = Modifier.width(7.dp))
 
         var isLogoError by remember(logoRequest) { mutableStateOf(false) }
 
@@ -325,7 +325,7 @@ private fun Top10BottomBadgeLockup(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(28.dp),
+                    .height(26.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
                 AsyncImage(

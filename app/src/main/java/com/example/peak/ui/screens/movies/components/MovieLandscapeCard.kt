@@ -55,7 +55,7 @@ import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.peak.domain.model.Movie
-import com.example.peak.ui.image.AutoTrimTransparentBordersTransformation
+import com.example.peak.ui.image.LogoLegibilityTransformation
 import com.example.peak.ui.image.PeakImageLoader
 import com.example.peak.ui.screens.movies.MoviesConstants
 import kotlinx.coroutines.launch
@@ -66,7 +66,7 @@ private val LANDSCAPE_FOCUSED_BORDER_COLOR = Color(0xFF00D2FF)
 private val LANDSCAPE_FOCUSED_GLOW_COLOR = LANDSCAPE_FOCUSED_BORDER_COLOR.copy(alpha = 0.45f)
 private val LANDSCAPE_FOCUSED_BORDER = BorderStroke(2.dp, LANDSCAPE_FOCUSED_BORDER_COLOR)
 private val LANDSCAPE_UNFOCUSED_BORDER = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f))
-private val LANDSCAPE_LOGO_TRANSFORMATION = AutoTrimTransparentBordersTransformation()
+private val LANDSCAPE_LOGO_TRANSFORMATION = LogoLegibilityTransformation()
 private val LANDSCAPE_VIGNETTE_BRUSH = Brush.verticalGradient(
     colors = listOf(
         Color.Transparent,

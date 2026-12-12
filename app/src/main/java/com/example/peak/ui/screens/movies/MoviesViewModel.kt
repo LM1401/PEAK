@@ -61,9 +61,11 @@ class MoviesViewModel(
     private var focusDebounceJob: Job? = null
     private var heroEnrichJob: Job? = null
 
-    // Bounded eager clearlogo prefetching + batched UI update infrastructure
+    // Bounded eager + viewport clearlogo prefetching + batched UI update infrastructure
     private val logoPrefetchSemaphore = Semaphore(4)
     private val prefetchedLogoKeys = ConcurrentHashMap.newKeySet<String>()
+    private val inFlightLogoIds = ConcurrentHashMap.newKeySet<Int>()
+    private val noLogoIds = ConcurrentHashMap.newKeySet<Int>()
     private val pendingEnrichedUpdates = ConcurrentHashMap<String, Movie>()
     private var batchFlushJob: Job? = null
 
@@ -635,18 +637,88 @@ class MoviesViewModel(
         }
     }
 
+    fun prefetchLogos(movieIds: List<Int>) {
+        if (movieIds.isEmpty()) return
+        val candidates = movieIds.distinct().filter { id ->
+            if (noLogoIds.contains(id)) return@filter false
+            val idStr = id.toString()
+            val cached = repository.getCachedMedia(idStr, MediaType.MOVIE)
+            if (cached != null && !cached.titleLogoUrl.isNullOrBlank()) {
+                return@filter false
+            }
+            if (cached != null && cached.isEnriched) {
+                noLogoIds.add(id)
+                return@filter false
+            }
+            inFlightLogoIds.add(id)
+        }
+        if (candidates.isEmpty()) return
+
+        viewModelScope.launch(Dispatchers.IO) {
+            candidates.chunked(PREFETCH_BATCH_SIZE).forEach { chunk ->
+                val enrichedChunk = coroutineScope {
+                    chunk.map { id ->
+                        async {
+                            try {
+                                logoPrefetchSemaphore.withPermit {
+                                    val idStr = id.toString()
+                                    val latestCached = repository.getCachedMedia(idStr, MediaType.MOVIE)
+                                    if (latestCached != null && (!latestCached.titleLogoUrl.isNullOrBlank() || latestCached.isEnriched)) {
+                                        if (latestCached.isEnriched && latestCached.titleLogoUrl.isNullOrBlank()) {
+                                            noLogoIds.add(id)
+                                        }
+                                        latestCached
+                                    } else {
+                                        repository.getMediaById(
+                                            id = idStr,
+                                            type = MediaType.MOVIE,
+                                            requireFullDetails = false
+                                        ).getOrNull()?.also { fetched ->
+                                            if (fetched.isEnriched && fetched.titleLogoUrl.isNullOrBlank()) {
+                                                noLogoIds.add(id)
+                                            }
+                                        }
+                                    }
+                                }
+                            } finally {
+                                inFlightLogoIds.remove(id)
+                            }
+                        }
+                    }.awaitAll().filterNotNull()
+                }
+                if (enrichedChunk.isNotEmpty()) {
+                    val batchMap = enrichedChunk.associateBy { "${it.mediaType.name}_${it.movieId}" }
+                    applyEnrichedBatch(batchMap)
+                }
+            }
+        }
+    }
+
     private fun scheduleLogoPrefetch(movies: List<Movie>) {
         if (movies.isEmpty()) return
         val candidates = movies.filter { movie ->
             val key = "${movie.mediaType.name}_${movie.movieId}"
+            val intId = movie.movieId.toIntOrNull()
+            if (intId != null && noLogoIds.contains(intId)) {
+                prefetchedLogoKeys.add(key)
+                return@filter false
+            }
             val cached = repository.getCachedMedia(movie.movieId, movie.mediaType)
             val effective = cached ?: movie
             val alreadyResolved = !effective.titleLogoUrl.isNullOrBlank() || effective.isEnriched
             if (alreadyResolved) {
+                if (effective.isEnriched && effective.titleLogoUrl.isNullOrBlank() && intId != null) {
+                    noLogoIds.add(intId)
+                }
                 prefetchedLogoKeys.add(key)
                 false
             } else {
-                prefetchedLogoKeys.add(key)
+                val addedKey = prefetchedLogoKeys.add(key)
+                if (addedKey && intId != null) {
+                    inFlightLogoIds.add(intId)
+                } else {
+                    addedKey
+                }
             }
         }
         if (candidates.isEmpty()) return
@@ -656,16 +728,30 @@ class MoviesViewModel(
                 val enrichedChunk = coroutineScope {
                     chunk.map { movie ->
                         async {
-                            logoPrefetchSemaphore.withPermit {
-                                val latestCached = repository.getCachedMedia(movie.movieId, movie.mediaType)
-                                if (latestCached != null && (!latestCached.titleLogoUrl.isNullOrBlank() || latestCached.isEnriched)) {
-                                    latestCached
-                                } else {
-                                    repository.getMediaById(
-                                        id = movie.movieId,
-                                        type = movie.mediaType,
-                                        requireFullDetails = false
-                                    ).getOrNull()
+                            val intId = movie.movieId.toIntOrNull()
+                            try {
+                                logoPrefetchSemaphore.withPermit {
+                                    val latestCached = repository.getCachedMedia(movie.movieId, movie.mediaType)
+                                    if (latestCached != null && (!latestCached.titleLogoUrl.isNullOrBlank() || latestCached.isEnriched)) {
+                                        if (latestCached.isEnriched && latestCached.titleLogoUrl.isNullOrBlank() && intId != null) {
+                                            noLogoIds.add(intId)
+                                        }
+                                        latestCached
+                                    } else {
+                                        repository.getMediaById(
+                                            id = movie.movieId,
+                                            type = movie.mediaType,
+                                            requireFullDetails = false
+                                        ).getOrNull()?.also { fetched ->
+                                            if (fetched.isEnriched && fetched.titleLogoUrl.isNullOrBlank() && intId != null) {
+                                                noLogoIds.add(intId)
+                                            }
+                                        }
+                                    }
+                                }
+                            } finally {
+                                if (intId != null) {
+                                    inFlightLogoIds.remove(intId)
                                 }
                             }
                         }
@@ -680,6 +766,9 @@ class MoviesViewModel(
     }
 
     private fun enqueueEnrichedUpdate(movie: Movie) {
+        if (movie.isEnriched && movie.titleLogoUrl.isNullOrBlank()) {
+            movie.movieId.toIntOrNull()?.let { noLogoIds.add(it) }
+        }
         val key = "${movie.mediaType.name}_${movie.movieId}"
         pendingEnrichedUpdates[key] = movie
         if (batchFlushJob?.isActive != true) {

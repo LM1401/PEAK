@@ -32,13 +32,13 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.peak.domain.model.LogoSource
 import com.example.peak.domain.model.MediaType
-import com.example.peak.ui.image.AutoTrimTransparentBordersTransformation
 import com.example.peak.ui.image.HeroLogoTrace
+import com.example.peak.ui.image.LogoLegibilityTransformation
 import com.example.peak.ui.image.PeakImageLoader
 import com.example.peak.util.PeakLogoLogger
 import java.util.concurrent.atomic.AtomicBoolean
 
-private val SHARED_LOGO_TRANSFORMATION = AutoTrimTransparentBordersTransformation()
+private val SHARED_LOGO_TRANSFORMATION = LogoLegibilityTransformation()
 
 /**
  * Stage 8B: Calculates adaptive logo presentation height based on aspect ratio geometry.

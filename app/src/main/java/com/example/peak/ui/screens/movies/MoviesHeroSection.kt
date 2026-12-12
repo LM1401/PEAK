@@ -55,7 +55,7 @@ import androidx.tv.material3.*
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.peak.domain.model.Movie
-import com.example.peak.ui.image.AutoTrimTransparentBordersTransformation
+import com.example.peak.ui.image.LogoLegibilityTransformation
 import com.example.peak.ui.image.PeakImageLoader
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.seconds
@@ -67,7 +67,7 @@ private val HERO_CARD_BORDER_COLOR = Color.White.copy(alpha = 0.10f)
 private val HERO_ACCENT_COLOR = Color(0xFF00D2FF)
 private val HERO_BUTTON_SHAPE = RoundedCornerShape(20.dp)
 private val HERO_CONTENT_MAX_WIDTH = 520.dp
-private val HERO_LOGO_TRANSFORMATION = AutoTrimTransparentBordersTransformation()
+private val HERO_LOGO_TRANSFORMATION = LogoLegibilityTransformation()
 private val SELECT_KEY_CODES = intArrayOf(
     AndroidKeyEvent.KEYCODE_DPAD_CENTER,
     AndroidKeyEvent.KEYCODE_ENTER,

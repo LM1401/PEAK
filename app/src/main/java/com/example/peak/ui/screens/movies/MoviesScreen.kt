@@ -255,6 +255,7 @@ fun MoviesScreen(
                             rowId = "movies_top10",
                             navFocusRequester = navFocusRequester,
                             focusMemoryManager = focusMemoryManager,
+                            onPrefetchLogos = viewModel::prefetchLogos,
                             startPadding = MOVIES_INNER_START_PADDING,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -298,6 +299,7 @@ fun MoviesScreen(
                             onMovieClick = onMovieClick,
                             navFocusRequester = navFocusRequester,
                             focusMemoryManager = focusMemoryManager,
+                            onPrefetchLogos = viewModel::prefetchLogos,
                             startPadding = MOVIES_INNER_START_PADDING,
                             endPadding = landscapeEndPadding,
                             modifier = Modifier.fillMaxWidth()
@@ -346,6 +348,7 @@ fun MoviesScreen(
                             onMovieClick = onMovieClick,
                             navFocusRequester = navFocusRequester,
                             focusMemoryManager = focusMemoryManager,
+                            onPrefetchLogos = viewModel::prefetchLogos,
                             startPadding = MOVIES_INNER_START_PADDING,
                             endPadding = landscapeEndPadding,
                             modifier = Modifier.fillMaxWidth()
@@ -396,6 +399,7 @@ fun MoviesScreen(
                             onMovieClick = onMovieClick,
                             navFocusRequester = navFocusRequester,
                             focusMemoryManager = focusMemoryManager,
+                            onPrefetchLogos = viewModel::prefetchLogos,
                             startPadding = MOVIES_INNER_START_PADDING,
                             endPadding = landscapeEndPadding,
                             modifier = Modifier.fillMaxWidth()
@@ -418,6 +422,7 @@ fun MoviesScreen(
                             onMovieClick = onMovieClick,
                             navFocusRequester = navFocusRequester,
                             focusMemoryManager = focusMemoryManager,
+                            onPrefetchLogos = viewModel::prefetchLogos,
                             startPadding = MOVIES_INNER_START_PADDING,
                             endPadding = landscapeEndPadding,
                             modifier = Modifier.fillMaxWidth()
@@ -465,6 +470,7 @@ fun MoviesScreen(
                             onMovieClick = onMovieClick,
                             navFocusRequester = navFocusRequester,
                             focusMemoryManager = focusMemoryManager,
+                            onPrefetchLogos = viewModel::prefetchLogos,
                             startPadding = MOVIES_INNER_START_PADDING,
                             endPadding = landscapeEndPadding,
                             modifier = Modifier.fillMaxWidth()
@@ -487,6 +493,7 @@ fun MoviesScreen(
                             onMovieClick = onMovieClick,
                             navFocusRequester = navFocusRequester,
                             focusMemoryManager = focusMemoryManager,
+                            onPrefetchLogos = viewModel::prefetchLogos,
                             startPadding = MOVIES_INNER_START_PADDING,
                             endPadding = landscapeEndPadding,
                             modifier = Modifier.fillMaxWidth()
@@ -543,6 +550,7 @@ fun MoviesScreen(
                                 onMovieClick = onMovieClick,
                                 navFocusRequester = navFocusRequester,
                                 focusMemoryManager = focusMemoryManager,
+                                onPrefetchLogos = viewModel::prefetchLogos,
                                 startPadding = MOVIES_INNER_START_PADDING,
                                 endPadding = landscapeEndPadding,
                                 modifier = Modifier.fillMaxWidth()
@@ -569,6 +577,7 @@ fun MoviesScreen(
                         onMovieClick = onMovieClick,
                         navFocusRequester = navFocusRequester,
                         focusMemoryManager = focusMemoryManager,
+                        onPrefetchLogos = viewModel::prefetchLogos,
                         startPadding = MOVIES_INNER_START_PADDING,
                         endPadding = landscapeEndPadding,
                         modifier = Modifier.fillMaxWidth()
