@@ -57,6 +57,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import coil.size.Scale
 import com.example.peak.domain.model.Movie
 import com.example.peak.ui.image.LogoLegibilityTransformation
 import com.example.peak.ui.image.PeakImageLoader
@@ -127,8 +128,6 @@ fun Top10Card(
     val glowBlurRadiusPx = remember(density) { with(density) { 16.dp.toPx() } }
     val artworkWidthPx = remember(density) { with(density) { MoviesConstants.TOP10_ARTWORK_WIDTH.roundToPx() }.coerceAtLeast(1) }
     val artworkHeightPx = remember(density) { with(density) { MoviesConstants.TOP10_ARTWORK_HEIGHT.roundToPx() }.coerceAtLeast(1) }
-    val logoWidthPx = remember(density) { with(density) { 150.dp.roundToPx() }.coerceAtLeast(1) }
-    val logoHeightPx = remember(density) { with(density) { 26.dp.roundToPx() }.coerceAtLeast(1) }
     val showGlow = isFocused && !isPressed && glowBlurRadiusPx > 0f
     val borderStroke = if (isFocused || isPressed) TOP10_FOCUSED_BORDER else TOP10_UNFOCUSED_BORDER
 
@@ -147,7 +146,7 @@ fun Top10Card(
             .allowHardware(true)
             .build()
     }
-    val logoRequest = remember(movie.movieId, movie.mediaType, movie.titleLogoUrl, logoWidthPx, logoHeightPx) {
+    val logoRequest = remember(movie.movieId, movie.mediaType, movie.titleLogoUrl) {
         val logoUrl = movie.titleLogoUrl
         if (logoUrl.isNullOrBlank()) {
             null
@@ -155,9 +154,10 @@ fun Top10Card(
             val baseKey = PeakImageLoader.getLogoMemoryCacheKey(logoUrl, TOP10_LOGO_TRANSFORMATION.cacheKey)
             ImageRequest.Builder(context)
                 .data(logoUrl)
-                .memoryCacheKey("${baseKey}_${logoWidthPx}x${logoHeightPx}")
+                .memoryCacheKey("${baseKey}_500x200_v2")
                 .diskCacheKey(logoUrl)
-                .size(logoWidthPx, logoHeightPx)
+                .size(500, 200)
+                .scale(Scale.FIT)
                 .transformations(TOP10_LOGO_TRANSFORMATION)
                 .crossfade(false)
                 .allowHardware(true)
@@ -325,7 +325,7 @@ private fun Top10BottomBadgeLockup(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(26.dp),
+                    .height(30.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
                 AsyncImage(

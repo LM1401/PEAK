@@ -54,6 +54,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import coil.size.Scale
 import com.example.peak.domain.model.Movie
 import com.example.peak.ui.image.LogoLegibilityTransformation
 import com.example.peak.ui.image.PeakImageLoader
@@ -119,8 +120,6 @@ fun MovieLandscapeCard(
     val glowBlurRadiusPx = remember(density) { with(density) { 16.dp.toPx() } }
     val cardWidthPx = remember(density) { with(density) { MoviesConstants.LANDSCAPE_CARD_WIDTH.roundToPx() }.coerceAtLeast(1) }
     val cardHeightPx = remember(density) { with(density) { MoviesConstants.LANDSCAPE_CARD_HEIGHT.roundToPx() }.coerceAtLeast(1) }
-    val logoWidthPx = remember(density) { with(density) { 160.dp.roundToPx() }.coerceAtLeast(1) }
-    val logoHeightPx = remember(density) { with(density) { 28.dp.roundToPx() }.coerceAtLeast(1) }
 
     val showGlow = isFocused && !isPressed && glowBlurRadiusPx > 0f
     val borderStroke = if (isFocused || isPressed) LANDSCAPE_FOCUSED_BORDER else LANDSCAPE_UNFOCUSED_BORDER
@@ -140,7 +139,7 @@ fun MovieLandscapeCard(
             .allowHardware(true)
             .build()
     }
-    val logoRequest = remember(movie.movieId, movie.mediaType, movie.titleLogoUrl, logoWidthPx, logoHeightPx) {
+    val logoRequest = remember(movie.movieId, movie.mediaType, movie.titleLogoUrl) {
         val logoUrl = movie.titleLogoUrl
         if (logoUrl.isNullOrBlank()) {
             null
@@ -148,9 +147,10 @@ fun MovieLandscapeCard(
             val baseKey = PeakImageLoader.getLogoMemoryCacheKey(logoUrl, LANDSCAPE_LOGO_TRANSFORMATION.cacheKey)
             ImageRequest.Builder(context)
                 .data(logoUrl)
-                .memoryCacheKey("${baseKey}_${logoWidthPx}x${logoHeightPx}")
+                .memoryCacheKey("${baseKey}_500x200_v2")
                 .diskCacheKey(logoUrl)
-                .size(logoWidthPx, logoHeightPx)
+                .size(500, 200)
+                .scale(Scale.FIT)
                 .transformations(LANDSCAPE_LOGO_TRANSFORMATION)
                 .crossfade(false)
                 .allowHardware(true)
@@ -269,8 +269,8 @@ fun MovieLandscapeCard(
                     alignment = Alignment.BottomStart,
                     onError = { isLogoError = true },
                     modifier = Modifier
-                        .height(28.dp)
-                        .fillMaxWidth(0.85f)
+                        .heightIn(max = 44.dp)
+                        .fillMaxWidth(0.75f)
                 )
             } else {
                 Text(

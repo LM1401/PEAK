@@ -9,6 +9,9 @@ import coil.transform.Transformation
  * 1. Trims invisible transparent PNG padding (alpha > 15) so logos sit flush with row/card baselines.
  * 2. Detects predominantly dark/black logos (alpha > 80, perceived luminance < 68) and recolors them
  *    to crisp white (#FFFFFF) while preserving each pixel's original alpha channel.
+ * 3. Detects monochrome white-halo/smudged logos (low average saturation with significant dark core
+ *    and bright halo pixels, e.g. black lettering on a white smudge) and inverts luminance
+ *    (255 - r, 255 - g, 255 - b, preserving alpha) into crisp white lettering with a dark shadow.
  */
 class LogoLegibilityTransformation : Transformation {
 
@@ -65,9 +68,12 @@ class LogoLegibilityTransformation : Transformation {
         var minX = width
         var maxX = -1
         var luminanceSum = 0.0
+        var saturationSum = 0.0
         var luminanceSampleCount = 0
+        var darkCoreCount = 0
+        var brightHaloCount = 0
 
-        // Single pass over [minY..maxY] to compute horizontal tight bounds AND perceived luminance
+        // Single pass over [minY..maxY] to compute horizontal tight bounds, luminance, and monochrome halo stats
         for (y in minY..maxY) {
             safeInput.getPixels(row, 0, width, 0, y, width, 1)
             for (x in 0 until width) {
@@ -81,8 +87,15 @@ class LogoLegibilityTransformation : Transformation {
                         val r = (pixel ushr 16) and 0xFF
                         val g = (pixel ushr 8) and 0xFF
                         val b = pixel and 0xFF
-                        luminanceSum += 0.299 * r + 0.587 * g + 0.114 * b
+                        val luminance = 0.299 * r + 0.587 * g + 0.114 * b
+                        luminanceSum += luminance
+                        saturationSum += maxOf(r, g, b) - minOf(r, g, b)
                         luminanceSampleCount++
+                        if (luminance < DARK_CORE_LUMINANCE_THRESHOLD) {
+                            darkCoreCount++
+                        } else if (luminance > BRIGHT_HALO_LUMINANCE_THRESHOLD) {
+                            brightHaloCount++
+                        }
                     }
                 }
             }
@@ -97,11 +110,20 @@ class LogoLegibilityTransformation : Transformation {
         val cropHeight = maxY - minY + 1
         val isAlreadyTight = minX == 0 && minY == 0 && cropWidth == width && cropHeight == height
 
-        // Step 2 — Auto-invert dark/black logos to crisp #FFFFFF preserving original alpha
-        val isDarkLogo = luminanceSampleCount > 0 &&
-            (luminanceSum / luminanceSampleCount).toFloat() < DARK_LUMINANCE_THRESHOLD
+        // Step 2 — Classify dark logos and monochrome white-halo logos
+        val avgLuminance = if (luminanceSampleCount > 0) (luminanceSum / luminanceSampleCount).toFloat() else 255f
+        val avgSaturation = if (luminanceSampleCount > 0) (saturationSum / luminanceSampleCount).toFloat() else 255f
+        val darkRatio = if (luminanceSampleCount > 0) darkCoreCount.toFloat() / luminanceSampleCount else 0f
+        val brightRatio = if (luminanceSampleCount > 0) brightHaloCount.toFloat() / luminanceSampleCount else 0f
 
-        if (!isDarkLogo) {
+        val isDarkLogo = luminanceSampleCount > 0 && avgLuminance < DARK_LUMINANCE_THRESHOLD
+        val isMonochromeWhiteHaloLogo = !isDarkLogo &&
+            luminanceSampleCount > 0 &&
+            avgSaturation < MONOCHROME_MAX_AVG_SATURATION &&
+            darkRatio >= MONOCHROME_MIN_DARK_RATIO &&
+            brightRatio >= MONOCHROME_MIN_BRIGHT_RATIO
+
+        if (!isDarkLogo && !isMonochromeWhiteHaloLogo) {
             if (isAlreadyTight) {
                 if (safeInput !== input) safeInput.recycle()
                 return input
@@ -118,7 +140,16 @@ class LogoLegibilityTransformation : Transformation {
             for (x in 0 until cropWidth) {
                 val pixel = outRow[x]
                 val alpha = pixel and ALPHA_MASK
-                outRow[x] = if (alpha != 0) alpha or WHITE_RGB_MASK else 0
+                outRow[x] = if (alpha == 0) {
+                    0
+                } else if (isDarkLogo) {
+                    alpha or WHITE_RGB_MASK
+                } else {
+                    val invR = 255 - ((pixel ushr 16) and 0xFF)
+                    val invG = 255 - ((pixel ushr 8) and 0xFF)
+                    val invB = 255 - (pixel and 0xFF)
+                    alpha or (invR shl 16) or (invG shl 8) or invB
+                }
             }
             output.setPixels(outRow, 0, cropWidth, 0, y, cropWidth, 1)
         }
@@ -131,10 +162,15 @@ class LogoLegibilityTransformation : Transformation {
     override fun hashCode(): Int = CACHE_KEY.hashCode()
 
     private companion object {
-        const val CACHE_KEY = "peak_logo_legibility_v1"
+        const val CACHE_KEY = "peak_logo_legibility_v2"
         const val TRIM_ALPHA_THRESHOLD = 15
         const val LUMINANCE_ALPHA_THRESHOLD = 80
         const val DARK_LUMINANCE_THRESHOLD = 68f
+        const val DARK_CORE_LUMINANCE_THRESHOLD = 60.0
+        const val BRIGHT_HALO_LUMINANCE_THRESHOLD = 200.0
+        const val MONOCHROME_MAX_AVG_SATURATION = 26f
+        const val MONOCHROME_MIN_DARK_RATIO = 0.18f
+        const val MONOCHROME_MIN_BRIGHT_RATIO = 0.15f
         const val ALPHA_MASK = 0xFF000000.toInt()
         const val WHITE_RGB_MASK = 0x00FFFFFF
     }

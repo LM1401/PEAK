@@ -89,7 +89,9 @@ data class TmdbLogo(
     @SerializedName("iso_639_1") val iso6391: String?,
     @SerializedName("aspect_ratio") val aspectRatio: Double?,
     val width: Int? = null,
-    val height: Int? = null
+    val height: Int? = null,
+    @SerializedName("vote_average") val voteAverage: Double = 0.0,
+    @SerializedName("vote_count") val voteCount: Int = 0
 )
 
 data class TmdbGenre(
@@ -353,6 +355,17 @@ fun selectBestTitleLogo(logos: List<TmdbLogo>?): String? {
                 maxDim >= 500 -> score += 20
                 maxDim >= 200 -> score += 10
             }
+        }
+
+        // Format preference: crisp transparent PNGs over opaque JPG/JPEG assets
+        if (filePath.endsWith(".png", ignoreCase = true)) {
+            score += 10
+        }
+
+        // Community vote scoring so clean official logos outrank unvoted outliers
+        if (logo.voteCount >= 1) {
+            score += (logo.voteAverage.coerceIn(0.0, 10.0) * 3.0).toInt()
+            score += minOf(logo.voteCount, 20)
         }
 
         val pixelArea = if (hasKnownWidth && hasKnownHeight) w.toLong() * h.toLong() else 0L
