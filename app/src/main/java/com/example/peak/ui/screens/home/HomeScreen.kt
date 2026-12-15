@@ -3,6 +3,7 @@ package com.example.peak.ui.screens.home
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -16,6 +17,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -228,11 +230,12 @@ fun HomeScreen(
         isSidebarExpanded,
         isScrolling,
         isScreenResumed,
-        interactionResetCounter
+        interactionResetCounter,
+        heroTrailerStyle
     ) {
         settledMovieId = null
         endedOrFailedMovieId = null
-        if (focusedMovie == null) {
+        if (heroTrailerStyle == HeroTrailerStyle.OFF || focusedMovie == null) {
             viewModel.clearHeroTrailer()
             return@LaunchedEffect
         }
@@ -245,7 +248,8 @@ fun HomeScreen(
     }
 
     val shouldPlayHeroTrailer =
-        isScreenResumed &&
+        heroTrailerStyle != HeroTrailerStyle.OFF &&
+            isScreenResumed &&
             !isSidebarExpanded &&
             !isScrolling &&
             settledMovieId != null &&
@@ -257,8 +261,15 @@ fun HomeScreen(
     val isCinemaExpanded =
         heroTrailerStyle == HeroTrailerStyle.CINEMA_EXPAND && effectiveTrailerVisible
 
-    BackHandler(enabled = isCinemaExpanded) {
+    BackHandler(enabled = isCinemaExpanded || !isSidebarExpanded) {
+        settledMovieId = null
         interactionResetCounter++
+        if (!isCinemaExpanded) {
+            try {
+                navFocusRequester.requestFocus()
+            } catch (_: Exception) {
+            }
+        }
     }
 
     val targetPresentationSpec = remember(heroTrailerStyle, effectiveTrailerVisible) {
@@ -289,6 +300,20 @@ fun HomeScreen(
         animationSpec = tween(durationMillis = 380),
         label = "heroSynopsisAlpha"
     )
+    val sidebarAlpha by animateFloatAsState(
+        targetValue = if (isSidebarExpanded) 1f else targetPresentationSpec.sidebarAlpha,
+        animationSpec = tween(durationMillis = 380),
+        label = "heroSidebarAlpha"
+    )
+    val sidebarTranslationXPx by animateFloatAsState(
+        targetValue = if (isSidebarExpanded) {
+            0f
+        } else {
+            with(density) { targetPresentationSpec.sidebarTranslationXDp.dp.toPx() }
+        },
+        animationSpec = tween(durationMillis = 380),
+        label = "heroSidebarTranslationX"
+    )
 
     HomeBaseLayout(
         selectedSidebarItem = SidebarItemType.HOME,
@@ -298,10 +323,14 @@ fun HomeScreen(
         navFocusRequester = navFocusRequester,
         contentFocusRequester = contentFocusRequester,
         synopsisAlphaProvider = { synopsisAlpha },
+        compactSynopsis = true,
+        trailerOverlayZIndex = if (targetPresentationSpec.framedTopRight) 1.5f else 0.5f,
         onSidebarExpandedChange = { isSidebarExpanded = it },
         scrimAlphaProvider = { scrimAlpha },
         rowsAlphaProvider = { rowsAlpha },
         rowsTranslationYProvider = { rowsTranslationYPx },
+        sidebarAlphaProvider = { sidebarAlpha },
+        sidebarTranslationXProvider = { sidebarTranslationXPx },
         onRowsPreviewKeyEvent = { keyEvent ->
             if (keyEvent.type == KeyEventType.KeyDown &&
                 (keyEvent.key == Key.DirectionUp ||
@@ -340,6 +369,8 @@ fun HomeScreen(
                 .focusProperties {
                     left = navFocusRequester
                 }
+                .focusRestorer()
+                .focusGroup()
         ) {
             Column(
                 modifier = Modifier

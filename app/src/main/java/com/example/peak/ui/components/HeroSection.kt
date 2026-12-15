@@ -21,6 +21,77 @@ import androidx.compose.material.icons.filled.PlayArrow
 import com.example.peak.domain.model.formatBrandingText
 
 private val HERO_CONTENT_WIDTH = 640.dp
+private val HERO_COMPACT_SYNOPSIS_MAX_WIDTH = 420.dp
+private val HERO_SYNOPSIS_ABBREVIATIONS = setOf(
+    "dr.", "mr.", "mrs.", "ms.", "st.", "jr.", "sr.", "u.s.", "u.k."
+)
+
+fun formatHeroSynopsis(raw: String, maxChars: Int = 125): String {
+    val normalized = raw.trim().replace(Regex("\\s+"), " ")
+    if (normalized.isEmpty()) return ""
+
+    var sentenceEndIndex = -1
+    var i = 0
+    while (i < normalized.length) {
+        val ch = normalized[i]
+        if (ch == '.' || ch == '!' || ch == '?') {
+            val isPartOfEllipsis =
+                ch == '.' &&
+                    ((i > 0 && normalized[i - 1] == '.') ||
+                        (i + 1 < normalized.length && normalized[i + 1] == '.'))
+            if (!isPartOfEllipsis) {
+                var endAfterQuotes = i
+                while (endAfterQuotes + 1 < normalized.length &&
+                    (normalized[endAfterQuotes + 1] == '"' || normalized[endAfterQuotes + 1] == '\'')
+                ) {
+                    endAfterQuotes++
+                }
+                val isBoundary =
+                    endAfterQuotes == normalized.lastIndex ||
+                        normalized[endAfterQuotes + 1].isWhitespace()
+                if (isBoundary) {
+                    var isAbbreviation = false
+                    if (ch == '.') {
+                        var tokenStart = i
+                        while (tokenStart > 0 && !normalized[tokenStart - 1].isWhitespace()) {
+                            tokenStart--
+                        }
+                        val token = normalized.substring(tokenStart, i + 1)
+                            .trimStart('"', '\'', '(')
+                            .lowercase()
+                        if (token in HERO_SYNOPSIS_ABBREVIATIONS) {
+                            isAbbreviation = true
+                        }
+                    }
+                    if (!isAbbreviation) {
+                        sentenceEndIndex = endAfterQuotes
+                        break
+                    }
+                }
+            }
+        }
+        i++
+    }
+
+    val firstSentence = if (sentenceEndIndex != -1) {
+        normalized.substring(0, sentenceEndIndex + 1)
+    } else {
+        normalized
+    }
+
+    if (firstSentence.length <= maxChars) return firstSentence
+
+    val limit = maxChars.coerceAtLeast(1)
+    val slice = firstSentence.substring(0, limit)
+    val lastSpace = slice.lastIndexOf(' ')
+    val trimmed = if (lastSpace > 0) {
+        slice.substring(0, lastSpace)
+    } else {
+        slice
+    }.trimEnd(' ', ',', ';', ':', '-', '—')
+
+    return "$trimmed…"
+}
 
 /**
  * Cinematic Hero Section HUD.
@@ -31,7 +102,8 @@ private val HERO_CONTENT_WIDTH = 640.dp
 fun HeroSection(
     focusedMovieProvider: @Composable () -> Movie?,
     modifier: Modifier = Modifier,
-    synopsisAlphaProvider: () -> Float = { 1f }
+    synopsisAlphaProvider: () -> Float = { 1f },
+    compactSynopsis: Boolean = false,
 ) {
     val movie = focusedMovieProvider()
     Box(
@@ -196,15 +268,26 @@ fun HeroSection(
                         Spacer(modifier = Modifier.height(16.dp))
 
                         // 5. DESCRIPTION
+                        val synopsisText = remember(currentMovie.description, compactSynopsis) {
+                            if (compactSynopsis) {
+                                formatHeroSynopsis(currentMovie.description)
+                            } else {
+                                currentMovie.description
+                            }
+                        }
+                        val synopsisWidthModifier = if (compactSynopsis) {
+                            Modifier.widthIn(max = HERO_COMPACT_SYNOPSIS_MAX_WIDTH)
+                        } else {
+                            Modifier.fillMaxWidth(0.85f)
+                        }
                         Text(
-                            text = currentMovie.description,
+                            text = synopsisText,
                             color = Color.White.copy(alpha = 0.60f),
                             style = MaterialTheme.typography.bodyMedium,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
-                            lineHeight = 24.sp,
-                            modifier = Modifier
-                                .fillMaxWidth(0.85f)
+                            lineHeight = if (compactSynopsis) 20.sp else 24.sp,
+                            modifier = synopsisWidthModifier
                                 .graphicsLayer { alpha = synopsisAlphaProvider() }
                         )
                     }

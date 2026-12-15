@@ -4,10 +4,12 @@ import android.view.LayoutInflater
 import androidx.annotation.OptIn
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -18,14 +20,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -163,33 +163,12 @@ fun HomeHeroTrailerLayer(
     }
 
     val frameModifier = if (framedTopRight) {
+        val pipShape = RoundedCornerShape(14.dp)
         Modifier
-            .fillMaxWidth(0.62f)
-            .fillMaxHeight(0.58f)
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .drawWithContent {
-                drawContent()
-                drawRect(
-                    brush = Brush.horizontalGradient(
-                        0.0f to Color.Transparent,
-                        0.55f to Color.Black.copy(alpha = 0.65f),
-                        1.0f to Color.Black,
-                        startX = 0f,
-                        endX = size.width * 0.38f
-                    ),
-                    blendMode = BlendMode.DstIn
-                )
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        0.0f to Color.Black,
-                        0.45f to Color.Black.copy(alpha = 0.65f),
-                        1.0f to Color.Transparent,
-                        startY = size.height * 0.60f,
-                        endY = size.height
-                    ),
-                    blendMode = BlendMode.DstIn
-                )
-            }
+            .padding(top = 16.dp, end = 36.dp)
+            .size(width = 320.dp, height = 180.dp)
+            .clip(pipShape)
+            .border(1.dp, Color.White.copy(alpha = 0.16f), pipShape)
     } else {
         Modifier.fillMaxSize()
     }

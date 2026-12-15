@@ -9,7 +9,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -35,6 +34,7 @@ fun HomeBaseLayout(
     navFocusRequester: FocusRequester = remember { FocusRequester() },
     contentFocusRequester: FocusRequester = remember { FocusRequester() },
     synopsisAlphaProvider: () -> Float = { 1f },
+    compactSynopsis: Boolean = false,
     heroHud: (@Composable BoxScope.() -> Unit)? = {
         HeroSection(
             focusedMovieProvider = focusedMovieProvider,
@@ -43,14 +43,18 @@ fun HomeBaseLayout(
                 .padding(start = HomeConstants.HOME_CONTENT_START_PADDING, top = 16.dp)
                 .zIndex(3f)
                 .focusProperties { canFocus = false },
-            synopsisAlphaProvider = synopsisAlphaProvider
+            synopsisAlphaProvider = synopsisAlphaProvider,
+            compactSynopsis = compactSynopsis
         )
     },
     trailerOverlay: (@Composable BoxScope.() -> Unit)? = null,
+    trailerOverlayZIndex: Float = 0.5f,
     onSidebarExpandedChange: ((Boolean) -> Unit)? = null,
     scrimAlphaProvider: () -> Float = { 1f },
     rowsAlphaProvider: () -> Float = { 1f },
     rowsTranslationYProvider: () -> Float = { 0f },
+    sidebarAlphaProvider: () -> Float = { 1f },
+    sidebarTranslationXProvider: () -> Float = { 0f },
     onRowsPreviewKeyEvent: ((KeyEvent) -> Boolean)? = null,
     rowsContent: @Composable (Modifier) -> Unit
 ) {
@@ -68,7 +72,7 @@ fun HomeBaseLayout(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .zIndex(0.5f)
+                    .zIndex(trailerOverlayZIndex)
             ) {
                 trailerOverlay()
             }
@@ -106,26 +110,32 @@ fun HomeBaseLayout(
 
         // LAYER 4 — SIDEBAR NAVIGATION HUD (zIndex 4)
         // Overlay Sidebar: Does not push content, transparent/gradient background.
-        val sidebarModifier = Modifier
-            .align(Alignment.CenterStart)
-            .zIndex(4f)
-            .focusRequester(navFocusRequester)
-            .focusProperties {
-                right = contentFocusRequester
-            }
-            .let { base ->
-                if (onSidebarExpandedChange != null) {
-                    base.onFocusChanged { onSidebarExpandedChange(it.hasFocus) }
-                } else {
-                    base
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .zIndex(4f)
+                .graphicsLayer {
+                    alpha = sidebarAlphaProvider()
+                    translationX = sidebarTranslationXProvider()
                 }
-            }
-        Sidebar(
-            selectedItem = selectedSidebarItem,
-            onItemSelected = onSidebarItemSelected,
-            onMoveRight = { contentFocusRequester.requestFocus() },
-            modifier = sidebarModifier
-        )
+        ) {
+            Sidebar(
+                selectedItem = selectedSidebarItem,
+                onItemSelected = onSidebarItemSelected,
+                onMoveRight = {
+                    try {
+                        contentFocusRequester.requestFocus()
+                    } catch (_: Exception) {
+                    }
+                },
+                onExpandedChange = onSidebarExpandedChange,
+                modifier = Modifier
+                    .focusRequester(navFocusRequester)
+                    .focusProperties {
+                        right = contentFocusRequester
+                    }
+            )
+        }
 
         // LAYER 5 — LOADING OVERLAY (zIndex 20)
         if (showLoadingOverlay) {

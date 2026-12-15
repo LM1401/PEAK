@@ -3,6 +3,7 @@ package com.example.peak.ui.components.sidebar
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -30,7 +31,8 @@ fun Sidebar(
     selectedItem: SidebarItemType,
     onItemSelected: (SidebarItemType) -> Unit,
     onMoveRight: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onExpandedChange: ((Boolean) -> Unit)? = null,
 ) {
     var isExpanded by remember { mutableStateOf(false) }
 
@@ -57,10 +59,15 @@ fun Sidebar(
         modifier = modifier
             .fillMaxHeight()
             .width(railWidth)
-            .focusRestorer(fallback = focusRequesters[selectedItem] ?: FocusRequester.Default)
             .onFocusChanged {
-                isExpanded = it.hasFocus
+                val expanded = it.hasFocus
+                if (isExpanded != expanded) {
+                    isExpanded = expanded
+                }
+                onExpandedChange?.invoke(expanded)
             }
+            .focusRestorer(fallback = focusRequesters[selectedItem] ?: FocusRequester.Default)
+            .focusGroup()
             .onKeyEvent {
                 if (it.type == KeyEventType.KeyDown && it.key == Key.DirectionRight) {
                     onMoveRight()
