@@ -102,4 +102,16 @@ interface TmdbApi {
     suspend fun getCollectionDetails(
         @Path("collection_id") collectionId: Int
     ): com.example.peak.data.remote.dto.TmdbCollectionResponse
+
+    @GET("movie/{movie_id}/videos")
+    suspend fun getMovieVideos(
+        @Path("movie_id") movieId: Int,
+        @Query("language") language: String? = "en-US"
+    ): com.example.peak.data.remote.dto.TmdbVideosResponse
+
+    @GET("tv/{tv_id}/videos")
+    suspend fun getTvVideos(
+        @Path("tv_id") tvId: Int,
+        @Query("language") language: String? = "en-US"
+    ): com.example.peak.data.remote.dto.TmdbVideosResponse
 }

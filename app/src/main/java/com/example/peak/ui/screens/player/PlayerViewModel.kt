@@ -22,8 +22,15 @@ class PlayerViewModel @JvmOverloads constructor(
     private val repository: ContinueWatchingRepository,
     private val movieRepository: MovieRepository,
     private val streamHandoffManager: StreamHandoffManager = StreamHandoffManager,
-    private val directDebridResolver: com.example.peak.data.debrid.DirectDebridResolver
+    private val directDebridResolver: com.example.peak.data.debrid.DirectDebridResolver,
+    private val trailerPlayerPool: com.example.peak.trailer.TrailerPlayerPool? =
+        com.example.peak.PeakDependencyProvider.getTrailerPlayerPoolOrNull()
 ) : ViewModel() {
+
+    init {
+        // Release trailer ExoPlayer codecs before PlayerScreen builds the full-screen ExoPlayer.
+        trailerPlayerPool?.yield()
+    }
 
     // Authoritative Playback Session State
     data class PlaybackSession(
@@ -252,18 +259,31 @@ class PlayerViewModel @JvmOverloads constructor(
             repository.clearProgress(session.mediaId, session.mediaType)
         }
     }
+
+    override fun onCleared() {
+        trailerPlayerPool?.reclaim()
+        super.onCleared()
+    }
 }
 
 class PlayerViewModelFactory @JvmOverloads constructor(
     private val repository: ContinueWatchingRepository,
     private val movieRepository: MovieRepository,
     private val streamHandoffManager: StreamHandoffManager = StreamHandoffManager,
-    private val directDebridResolver: com.example.peak.data.debrid.DirectDebridResolver
+    private val directDebridResolver: com.example.peak.data.debrid.DirectDebridResolver,
+    private val trailerPlayerPool: com.example.peak.trailer.TrailerPlayerPool? =
+        com.example.peak.PeakDependencyProvider.getTrailerPlayerPoolOrNull()
 ) : ViewModelProvider.Factory {
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         if (modelClass.isAssignableFrom(PlayerViewModel::class.java)) {
             @Suppress("UNCHECKED_CAST")
-            return PlayerViewModel(repository, movieRepository, streamHandoffManager, directDebridResolver) as T
+            return PlayerViewModel(
+                repository = repository,
+                movieRepository = movieRepository,
+                streamHandoffManager = streamHandoffManager,
+                directDebridResolver = directDebridResolver,
+                trailerPlayerPool = trailerPlayerPool
+            ) as T
         }
         throw IllegalArgumentException("Unknown ViewModel class")
     }

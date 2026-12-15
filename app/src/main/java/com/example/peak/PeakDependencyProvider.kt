@@ -13,11 +13,15 @@ import com.example.peak.domain.repository.MovieRepository
  */
 object PeakDependencyProvider {
 
+    @Volatile
+    private var appContext: Context? = null
     private var movieRepository: MovieRepository? = null
     private var continueWatchingRepository: ContinueWatchingRepository? = null
     private var watchlistRepository: com.example.peak.data.repository.WatchlistRepository? = null
 
     fun getMovieRepository(context: Context): MovieRepository {
+        val appCtx = context.applicationContext
+        appContext = appCtx
         return movieRepository ?: synchronized(this) {
             val appCtx = context.applicationContext
             val altLogoProvider = com.example.peak.data.provider.TraktLogoProviderImpl(getTraktApi())
@@ -108,11 +112,42 @@ object PeakDependencyProvider {
 
     private var directDebridResolver: com.example.peak.data.debrid.DirectDebridResolver? = null
     fun getDirectDebridResolver(context: Context): com.example.peak.data.debrid.DirectDebridResolver {
+        val appCtx = context.applicationContext
+        appContext = appCtx
         return directDebridResolver ?: synchronized(this) {
             directDebridResolver ?: com.example.peak.data.debrid.DirectDebridResolver(
                 rdApi = RetrofitInstance.rdApi,
-                settingsRepository = getSettingsRepository(context)
+                settingsRepository = getSettingsRepository(appCtx)
             ).also { directDebridResolver = it }
         }
     }
+
+    private var inAppYouTubeExtractor: com.example.peak.trailer.InAppYouTubeExtractor? = null
+    private var trailerService: com.example.peak.trailer.TrailerService? = null
+    @Volatile
+    private var trailerPlayerPool: com.example.peak.trailer.TrailerPlayerPool? = null
+
+    fun getTrailerService(): com.example.peak.trailer.TrailerService {
+        return trailerService ?: synchronized(this) {
+            val extractor = inAppYouTubeExtractor ?: com.example.peak.trailer.InAppYouTubeExtractor(appContext).also {
+                inAppYouTubeExtractor = it
+            }
+            trailerService ?: com.example.peak.trailer.TrailerService(
+                tmdbApi = RetrofitInstance.api,
+                inAppYouTubeExtractor = extractor
+            ).also { trailerService = it }
+        }
+    }
+
+    fun getTrailerPlayerPool(context: Context): com.example.peak.trailer.TrailerPlayerPool {
+        val appCtx = context.applicationContext
+        appContext = appCtx
+        return trailerPlayerPool ?: synchronized(this) {
+            trailerPlayerPool ?: com.example.peak.trailer.TrailerPlayerPool(appCtx).also {
+                trailerPlayerPool = it
+            }
+        }
+    }
+
+    fun getTrailerPlayerPoolOrNull(): com.example.peak.trailer.TrailerPlayerPool? = trailerPlayerPool
 }
