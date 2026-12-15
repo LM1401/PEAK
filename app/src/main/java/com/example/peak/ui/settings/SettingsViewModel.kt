@@ -34,6 +34,12 @@ class SettingsViewModel(
                 isEnabled = settingsRepository.debugModeEnabled.value
             ),
             SettingsItem(
+                id = "hero_trailer_style",
+                title = "Hero Trailer Style",
+                subtitle = settingsRepository.heroTrailerStyle.value.label,
+                type = SettingsItemType.ACTION
+            ),
+            SettingsItem(
                 id = "addons",
                 title = "Add-ons",
                 subtitle = "Manage installed Stremio add-ons and stream providers",
@@ -66,10 +72,11 @@ class SettingsViewModel(
             combine(
                 settingsRepository.autoPlayEnabled,
                 settingsRepository.debugModeEnabled,
-                settingsRepository.realDebridApiKey
-            ) { autoPlay, debugMode, rdKey ->
-                Triple(autoPlay, debugMode, rdKey)
-            }.collectLatest { (autoPlay, debugMode, rdKey) ->
+                settingsRepository.realDebridApiKey,
+                settingsRepository.heroTrailerStyle
+            ) { autoPlay, debugMode, rdKey, heroTrailerStyle ->
+                Quadruple(autoPlay, debugMode, rdKey, heroTrailerStyle)
+            }.collectLatest { (autoPlay, debugMode, rdKey, heroTrailerStyle) ->
                 _uiState.update { currentState ->
                     currentState.copy(
                         isRdApiKeyConfigured = !rdKey.isNullOrBlank(),
@@ -77,6 +84,7 @@ class SettingsViewModel(
                             when (item.id) {
                                 "auto_play" -> item.copy(isEnabled = autoPlay)
                                 "debug_mode" -> item.copy(isEnabled = debugMode)
+                                "hero_trailer_style" -> item.copy(subtitle = heroTrailerStyle.label)
                                 "real_debrid" -> item.copy(subtitle = if (rdKey.isNullOrBlank()) "Not configured" else "Configured")
                                 else -> item
                             }
@@ -115,6 +123,12 @@ class SettingsViewModel(
             }
             "real_debrid" -> {
                 _uiState.update { it.copy(showRdApiKeyDialog = true, rdApiKeyInput = settingsRepository.realDebridApiKey.value ?: "") }
+            }
+            "hero_trailer_style" -> {
+                viewModelScope.launch {
+                    val nextStyle = settingsRepository.heroTrailerStyle.value.next()
+                    settingsRepository.setHeroTrailerStyle(nextStyle)
+                }
             }
         }
     }
@@ -211,6 +225,13 @@ class SettingsViewModel(
         configServer?.stop()
     }
 }
+
+private data class Quadruple<A, B, C, D>(
+    val first: A,
+    val second: B,
+    val third: C,
+    val fourth: D
+)
 
 class SettingsViewModelFactory(
     private val settingsRepository: SettingsRepository

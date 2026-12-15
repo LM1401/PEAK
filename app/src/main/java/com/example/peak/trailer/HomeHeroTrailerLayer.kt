@@ -5,7 +5,9 @@ import androidx.annotation.OptIn
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -14,7 +16,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -37,6 +45,8 @@ fun HomeHeroTrailerLayer(
     source: TrailerPlaybackSource?,
     shouldPlay: Boolean,
     modifier: Modifier = Modifier,
+    framedTopRight: Boolean = false,
+    onTrailerVisibleChanged: (Boolean) -> Unit = {},
     onTrailerEnded: () -> Unit = {},
     onTrailerError: () -> Unit = {}
 ) {
@@ -44,6 +54,7 @@ fun HomeHeroTrailerLayer(
     val lifecycleOwner = LocalLifecycleOwner.current
     val trailerPlayerPool = remember(context) { PeakDependencyProvider.getTrailerPlayerPool(context) }
 
+    val currentOnTrailerVisibleChanged by rememberUpdatedState(onTrailerVisibleChanged)
     val currentOnTrailerEnded by rememberUpdatedState(onTrailerEnded)
     val currentOnTrailerError by rememberUpdatedState(onTrailerError)
 
@@ -56,9 +67,14 @@ fun HomeHeroTrailerLayer(
 
     val effectiveShouldPlay = shouldPlay && source != null && isResumed
     val currentEffectiveShouldPlay by rememberUpdatedState(effectiveShouldPlay)
+    val isTrailerVisible = effectiveShouldPlay && firstFrameRendered
+
+    LaunchedEffect(isTrailerVisible) {
+        currentOnTrailerVisibleChanged(isTrailerVisible)
+    }
 
     val trailerAlpha by animateFloatAsState(
-        targetValue = if (effectiveShouldPlay && firstFrameRendered) 1f else 0f,
+        targetValue = if (isTrailerVisible) 1f else 0f,
         animationSpec = tween(durationMillis = 400),
         label = "heroTrailerAlpha"
     )
@@ -139,44 +155,80 @@ fun HomeHeroTrailerLayer(
     DisposableEffect(trailerPlayerPool) {
         onDispose {
             firstFrameRendered = false
+            currentOnTrailerVisibleChanged(false)
             playerViewRef.value?.player = null
             activePlayer = null
             trailerPlayerPool.stopAndClear()
         }
     }
 
+    val frameModifier = if (framedTopRight) {
+        Modifier
+            .fillMaxWidth(0.62f)
+            .fillMaxHeight(0.58f)
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        0.0f to Color.Transparent,
+                        0.55f to Color.Black.copy(alpha = 0.65f),
+                        1.0f to Color.Black,
+                        startX = 0f,
+                        endX = size.width * 0.38f
+                    ),
+                    blendMode = BlendMode.DstIn
+                )
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0.0f to Color.Black,
+                        0.45f to Color.Black.copy(alpha = 0.65f),
+                        1.0f to Color.Transparent,
+                        startY = size.height * 0.60f,
+                        endY = size.height
+                    ),
+                    blendMode = BlendMode.DstIn
+                )
+            }
+    } else {
+        Modifier.fillMaxSize()
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .graphicsLayer { alpha = trailerAlpha }
+            .graphicsLayer { alpha = trailerAlpha },
+        contentAlignment = Alignment.TopEnd
     ) {
-        AndroidView(
-            factory = { ctx ->
-                (LayoutInflater.from(ctx).inflate(R.layout.trailer_player_view, null) as PlayerView).apply {
-                    isFocusable = false
-                    isFocusableInTouchMode = false
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                    keepScreenOn = false
-                    player = activePlayer
-                    playerViewRef.value = this
-                }
-            },
-            update = { view ->
-                playerViewRef.value = view
-                if (view.player !== activePlayer) {
-                    view.player = activePlayer
-                }
-                view.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                view.keepScreenOn = effectiveShouldPlay
-            },
-            onRelease = { view ->
-                view.player = null
-                view.keepScreenOn = false
-                if (playerViewRef.value === view) {
-                    playerViewRef.value = null
-                }
-            },
-            modifier = Modifier.fillMaxSize()
-        )
+        Box(modifier = frameModifier) {
+            AndroidView(
+                factory = { ctx ->
+                    (LayoutInflater.from(ctx).inflate(R.layout.trailer_player_view, null) as PlayerView).apply {
+                        isFocusable = false
+                        isFocusableInTouchMode = false
+                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                        keepScreenOn = false
+                        player = activePlayer
+                        playerViewRef.value = this
+                    }
+                },
+                update = { view ->
+                    playerViewRef.value = view
+                    if (view.player !== activePlayer) {
+                        view.player = activePlayer
+                    }
+                    view.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                    view.keepScreenOn = effectiveShouldPlay
+                },
+                onRelease = { view ->
+                    view.player = null
+                    view.keepScreenOn = false
+                    if (playerViewRef.value === view) {
+                        playerViewRef.value = null
+                    }
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
     }
 }

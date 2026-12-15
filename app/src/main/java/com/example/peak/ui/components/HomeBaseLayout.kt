@@ -10,6 +10,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.tv.material3.MaterialTheme
@@ -31,6 +34,7 @@ fun HomeBaseLayout(
     showLoadingOverlay: Boolean = false,
     navFocusRequester: FocusRequester = remember { FocusRequester() },
     contentFocusRequester: FocusRequester = remember { FocusRequester() },
+    synopsisAlphaProvider: () -> Float = { 1f },
     heroHud: (@Composable BoxScope.() -> Unit)? = {
         HeroSection(
             focusedMovieProvider = focusedMovieProvider,
@@ -38,11 +42,16 @@ fun HomeBaseLayout(
                 .align(Alignment.TopStart)
                 .padding(start = HomeConstants.HOME_CONTENT_START_PADDING, top = 16.dp)
                 .zIndex(3f)
-                .focusProperties { canFocus = false }
+                .focusProperties { canFocus = false },
+            synopsisAlphaProvider = synopsisAlphaProvider
         )
     },
     trailerOverlay: (@Composable BoxScope.() -> Unit)? = null,
     onSidebarExpandedChange: ((Boolean) -> Unit)? = null,
+    scrimAlphaProvider: () -> Float = { 1f },
+    rowsAlphaProvider: () -> Float = { 1f },
+    rowsTranslationYProvider: () -> Float = { 0f },
+    onRowsPreviewKeyEvent: ((KeyEvent) -> Boolean)? = null,
     rowsContent: @Composable (Modifier) -> Unit
 ) {
     Box(
@@ -65,14 +74,29 @@ fun HomeBaseLayout(
             }
         }
         HomeGradientsOverlay(
-            modifier = Modifier.fillMaxSize().zIndex(1f)
+            modifier = Modifier
+                .fillMaxSize()
+                .zIndex(1f)
+                .graphicsLayer { alpha = scrimAlphaProvider() }
         )
 
         // LAYER 2 — CONTENT VIEWPORT (zIndex 2)
+        val rowsContainerModifier = Modifier
+            .fillMaxSize()
+            .zIndex(2f)
+            .graphicsLayer {
+                alpha = rowsAlphaProvider()
+                translationY = rowsTranslationYProvider()
+            }
+            .let { base ->
+                if (onRowsPreviewKeyEvent != null) {
+                    base.onPreviewKeyEvent(onRowsPreviewKeyEvent)
+                } else {
+                    base
+                }
+            }
         Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .zIndex(2f)
+            modifier = rowsContainerModifier
         ) {
             rowsContent(Modifier.fillMaxSize())
         }

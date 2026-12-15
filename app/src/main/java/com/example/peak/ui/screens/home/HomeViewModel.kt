@@ -20,6 +20,8 @@ import kotlinx.coroutines.launch
 
 import android.content.Context
 import com.example.peak.PeakDependencyProvider
+import com.example.peak.data.repository.SettingsRepository
+import com.example.peak.trailer.HeroTrailerStyle
 import com.example.peak.trailer.TrailerPlaybackSource
 import com.example.peak.trailer.TrailerService
 import kotlinx.coroutines.Dispatchers
@@ -40,7 +42,9 @@ class HomeViewModel(
     private val repository: MovieRepository,
     private val continueWatchingRepository: com.example.peak.data.repository.ContinueWatchingRepository,
     context: Context,
-    private val trailerService: TrailerService = PeakDependencyProvider.getTrailerService()
+    private val trailerService: TrailerService = PeakDependencyProvider.getTrailerService(),
+    settingsRepository: SettingsRepository =
+        PeakDependencyProvider.getSettingsRepository(context.applicationContext ?: context)
 ) : ViewModel() {
 
     companion object {
@@ -73,6 +77,7 @@ class HomeViewModel(
 
     private val _heroTrailerState = MutableStateFlow(HeroTrailerState())
     val heroTrailerState: StateFlow<HeroTrailerState> = _heroTrailerState.asStateFlow()
+    val heroTrailerStyle: StateFlow<HeroTrailerStyle> = settingsRepository.heroTrailerStyle
     private var trailerFetchJob: Job? = null
     private var activeTrailerMediaId: String? = null
     private var activeTrailerMediaType: MediaType? = null
@@ -445,12 +450,14 @@ class HomeViewModelFactory(
     private val repository: MovieRepository,
     private val continueWatchingRepository: com.example.peak.data.repository.ContinueWatchingRepository,
     private val context: Context,
-    private val trailerService: TrailerService = PeakDependencyProvider.getTrailerService()
+    private val trailerService: TrailerService = PeakDependencyProvider.getTrailerService(),
+    private val settingsRepository: SettingsRepository =
+        PeakDependencyProvider.getSettingsRepository(context.applicationContext ?: context)
 ) : ViewModelProvider.Factory {
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         if (modelClass.isAssignableFrom(HomeViewModel::class.java)) {
             @Suppress("UNCHECKED_CAST")
-            return HomeViewModel(repository, continueWatchingRepository, context, trailerService) as T
+            return HomeViewModel(repository, continueWatchingRepository, context, trailerService, settingsRepository) as T
         }
         throw IllegalArgumentException("Unknown ViewModel class")
     }

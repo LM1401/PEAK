@@ -9,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -29,7 +30,8 @@ private val HERO_CONTENT_WIDTH = 640.dp
 @Composable
 fun HeroSection(
     focusedMovieProvider: @Composable () -> Movie?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    synopsisAlphaProvider: () -> Float = { 1f }
 ) {
     val movie = focusedMovieProvider()
     Box(
@@ -201,7 +203,9 @@ fun HeroSection(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             lineHeight = 24.sp,
-                            modifier = Modifier.fillMaxWidth(0.85f)
+                            modifier = Modifier
+                                .fillMaxWidth(0.85f)
+                                .graphicsLayer { alpha = synopsisAlphaProvider() }
                         )
                     }
                 } else {

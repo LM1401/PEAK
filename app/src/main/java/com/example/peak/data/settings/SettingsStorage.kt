@@ -3,6 +3,7 @@ package com.example.peak.data.settings
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
+import com.example.peak.trailer.HeroTrailerStyle
 
 /**
  * Persistence layer for application settings using SharedPreferences.
@@ -21,9 +22,11 @@ open class SettingsStorage(
         private const val KEY_AUTO_PLAY = "pref_auto_play"
         private const val KEY_DEBUG_MODE = "pref_debug_mode"
         private const val KEY_REAL_DEBRID_API_KEY = "pref_real_debrid_api_key"
+        private const val KEY_HERO_TRAILER_STYLE = "pref_hero_trailer_style"
 
         public const val DEFAULT_AUTO_PLAY = true
         public const val DEFAULT_DEBUG_MODE = false
+        val DEFAULT_HERO_TRAILER_STYLE: HeroTrailerStyle = HeroTrailerStyle.DEFAULT
     }
 
     open fun getAutoPlayEnabled(): Boolean {
@@ -78,6 +81,24 @@ open class SettingsStorage(
             }
         } catch (e: Exception) {
             Log.e("SETTINGS_STORAGE", "Failed to write real_debrid_api_key preference", e)
+        }
+    }
+
+    open fun getHeroTrailerStyle(): HeroTrailerStyle {
+        return try {
+            val raw = prefs?.getString(KEY_HERO_TRAILER_STYLE, DEFAULT_HERO_TRAILER_STYLE.storageValue)
+            HeroTrailerStyle.fromStorageValue(raw)
+        } catch (e: Exception) {
+            Log.e("SETTINGS_STORAGE", "Failed to read hero_trailer_style preference", e)
+            DEFAULT_HERO_TRAILER_STYLE
+        }
+    }
+
+    open fun setHeroTrailerStyle(style: HeroTrailerStyle) {
+        try {
+            prefs?.edit()?.putString(KEY_HERO_TRAILER_STYLE, style.storageValue)?.apply()
+        } catch (e: Exception) {
+            Log.e("SETTINGS_STORAGE", "Failed to write hero_trailer_style preference", e)
         }
     }
 }

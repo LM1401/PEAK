@@ -3,6 +3,7 @@ package com.example.peak.data.repository
 import android.content.Context
 import android.util.Log
 import com.example.peak.data.settings.SettingsStorage
+import com.example.peak.trailer.HeroTrailerStyle
 import com.example.peak.ui.image.PeakImageLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +31,9 @@ class SettingsRepository(
     private val _realDebridApiKey = MutableStateFlow(storage.getRealDebridApiKey())
     val realDebridApiKey: StateFlow<String?> = _realDebridApiKey.asStateFlow()
 
+    private val _heroTrailerStyle = MutableStateFlow(storage.getHeroTrailerStyle())
+    val heroTrailerStyle: StateFlow<HeroTrailerStyle> = _heroTrailerStyle.asStateFlow()
+
     suspend fun setAutoPlayEnabled(enabled: Boolean) = mutex.withLock {
         if (_autoPlayEnabled.value == enabled) return@withLock
         _autoPlayEnabled.value = enabled
@@ -51,6 +55,14 @@ class SettingsRepository(
         _realDebridApiKey.value = apiKey
         withContext(Dispatchers.IO) {
             storage.setRealDebridApiKey(apiKey)
+        }
+    }
+
+    suspend fun setHeroTrailerStyle(style: HeroTrailerStyle) = mutex.withLock {
+        if (_heroTrailerStyle.value == style) return@withLock
+        _heroTrailerStyle.value = style
+        withContext(Dispatchers.IO) {
+            storage.setHeroTrailerStyle(style)
         }
     }
 

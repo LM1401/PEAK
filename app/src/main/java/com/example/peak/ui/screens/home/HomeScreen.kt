@@ -1,10 +1,14 @@
 package com.example.peak.ui.screens.home
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
@@ -12,6 +16,10 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -28,6 +36,8 @@ import com.example.peak.ui.focus.rememberTvCameraState
 import com.example.peak.ui.focus.tvCameraWorld
 import com.example.peak.ui.focus.onRowPositioned
 
+import com.example.peak.trailer.HeroTrailerPresentationSpec
+import com.example.peak.trailer.HeroTrailerStyle
 import com.example.peak.trailer.HomeHeroTrailerLayer
 import com.example.peak.ui.components.sidebar.SidebarItemType
 import kotlinx.coroutines.delay
@@ -72,6 +82,7 @@ fun HomeScreen(
     var hasUserMovedFocus by rememberSaveable { mutableStateOf(false) }
 
     val heroTrailerState by viewModel.heroTrailerState.collectAsState()
+    val heroTrailerStyle by viewModel.heroTrailerStyle.collectAsState()
     var isSidebarExpanded by remember { mutableStateOf(false) }
     val isScrolling by remember(cameraState) { derivedStateOf { cameraState.isScrolling } }
     var isScreenResumed by remember(lifecycleOwner) {
@@ -79,6 +90,8 @@ fun HomeScreen(
     }
     var settledMovieId by remember { mutableStateOf<String?>(null) }
     var endedOrFailedMovieId by remember { mutableStateOf<String?>(null) }
+    var isTrailerVisible by remember { mutableStateOf(false) }
+    var interactionResetCounter by remember { mutableIntStateOf(0) }
 
     val currentRows by rememberUpdatedState(rows)
     val currentOnMovieClick by rememberUpdatedState(onMovieClick)
@@ -209,7 +222,14 @@ fun HomeScreen(
     val focusedMovieId = focusedMovie?.movieId
     val focusedMediaType = focusedMovie?.mediaType
 
-    LaunchedEffect(focusedMovieId, focusedMediaType, isSidebarExpanded, isScrolling, isScreenResumed) {
+    LaunchedEffect(
+        focusedMovieId,
+        focusedMediaType,
+        isSidebarExpanded,
+        isScrolling,
+        isScreenResumed,
+        interactionResetCounter
+    ) {
         settledMovieId = null
         endedOrFailedMovieId = null
         if (focusedMovie == null) {
@@ -233,6 +253,43 @@ fun HomeScreen(
             heroTrailerState.source != null &&
             endedOrFailedMovieId != settledMovieId
 
+    val effectiveTrailerVisible = isTrailerVisible && shouldPlayHeroTrailer
+    val isCinemaExpanded =
+        heroTrailerStyle == HeroTrailerStyle.CINEMA_EXPAND && effectiveTrailerVisible
+
+    BackHandler(enabled = isCinemaExpanded) {
+        interactionResetCounter++
+    }
+
+    val targetPresentationSpec = remember(heroTrailerStyle, effectiveTrailerVisible) {
+        HeroTrailerPresentationSpec.forState(
+            style = heroTrailerStyle,
+            isTrailerVisible = effectiveTrailerVisible
+        )
+    }
+
+    val density = LocalDensity.current
+    val scrimAlpha by animateFloatAsState(
+        targetValue = targetPresentationSpec.scrimAlpha,
+        animationSpec = tween(durationMillis = 380),
+        label = "heroScrimAlpha"
+    )
+    val rowsAlpha by animateFloatAsState(
+        targetValue = targetPresentationSpec.rowsAlpha,
+        animationSpec = tween(durationMillis = 380),
+        label = "heroRowsAlpha"
+    )
+    val rowsTranslationYPx by animateFloatAsState(
+        targetValue = with(density) { targetPresentationSpec.rowsTranslationYDp.dp.toPx() },
+        animationSpec = tween(durationMillis = 380),
+        label = "heroRowsTranslationY"
+    )
+    val synopsisAlpha by animateFloatAsState(
+        targetValue = targetPresentationSpec.synopsisAlpha,
+        animationSpec = tween(durationMillis = 380),
+        label = "heroSynopsisAlpha"
+    )
+
     HomeBaseLayout(
         selectedSidebarItem = SidebarItemType.HOME,
         onSidebarItemSelected = onSidebarItemSelected,
@@ -240,11 +297,28 @@ fun HomeScreen(
         showLoadingOverlay = loading && rows.isEmpty(),
         navFocusRequester = navFocusRequester,
         contentFocusRequester = contentFocusRequester,
+        synopsisAlphaProvider = { synopsisAlpha },
         onSidebarExpandedChange = { isSidebarExpanded = it },
+        scrimAlphaProvider = { scrimAlpha },
+        rowsAlphaProvider = { rowsAlpha },
+        rowsTranslationYProvider = { rowsTranslationYPx },
+        onRowsPreviewKeyEvent = { keyEvent ->
+            if (keyEvent.type == KeyEventType.KeyDown &&
+                (keyEvent.key == Key.DirectionUp ||
+                    keyEvent.key == Key.DirectionDown ||
+                    keyEvent.key == Key.DirectionLeft ||
+                    keyEvent.key == Key.DirectionRight)
+            ) {
+                interactionResetCounter++
+            }
+            false
+        },
         trailerOverlay = {
             HomeHeroTrailerLayer(
                 source = heroTrailerState.source,
                 shouldPlay = shouldPlayHeroTrailer,
+                framedTopRight = targetPresentationSpec.framedTopRight,
+                onTrailerVisibleChanged = { isTrailerVisible = it },
                 onTrailerEnded = { endedOrFailedMovieId = settledMovieId },
                 onTrailerError = { endedOrFailedMovieId = settledMovieId }
             )
