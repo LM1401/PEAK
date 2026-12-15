@@ -31,6 +31,7 @@ class TvCameraState(
 
     private val _offsetY = Animatable(0f)
     val offsetY: Float get() = _offsetY.value
+    val isScrolling: Boolean get() = _offsetY.isRunning
 
     /**
      * SNAPS the viewport to exactly one row index.

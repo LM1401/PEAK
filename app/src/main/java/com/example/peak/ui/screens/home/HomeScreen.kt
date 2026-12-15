@@ -28,7 +28,9 @@ import com.example.peak.ui.focus.rememberTvCameraState
 import com.example.peak.ui.focus.tvCameraWorld
 import com.example.peak.ui.focus.onRowPositioned
 
+import com.example.peak.trailer.HomeHeroTrailerLayer
 import com.example.peak.ui.components.sidebar.SidebarItemType
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -68,6 +70,15 @@ fun HomeScreen(
     var restorationTarget by remember { mutableStateOf<FocusState?>(null) }
     var startupFocusTarget by remember { mutableStateOf<FocusState?>(null) }
     var hasUserMovedFocus by rememberSaveable { mutableStateOf(false) }
+
+    val heroTrailerState by viewModel.heroTrailerState.collectAsState()
+    var isSidebarExpanded by remember { mutableStateOf(false) }
+    val isScrolling by remember(cameraState) { derivedStateOf { cameraState.isScrolling } }
+    var isScreenResumed by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    var settledMovieId by remember { mutableStateOf<String?>(null) }
+    var endedOrFailedMovieId by remember { mutableStateOf<String?>(null) }
 
     val currentRows by rememberUpdatedState(rows)
     val currentOnMovieClick by rememberUpdatedState(onMovieClick)
@@ -111,18 +122,26 @@ fun HomeScreen(
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                if (isInitialFocusRequested) {
-                    val currentFocus = focusStateFlow.value
-                    if (currentFocus != null) {
-                        restorationTarget = currentFocus
-                    }
-                } else {
-                    isInitialFocusRequested = true
-                    if (rows.isNotEmpty()) {
-                        try { contentFocusRequester.requestFocus() } catch (_: Exception) {}
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    isScreenResumed = true
+                    if (isInitialFocusRequested) {
+                        val currentFocus = focusStateFlow.value
+                        if (currentFocus != null) {
+                            restorationTarget = currentFocus
+                        }
+                    } else {
+                        isInitialFocusRequested = true
+                        if (rows.isNotEmpty()) {
+                            try { contentFocusRequester.requestFocus() } catch (_: Exception) {}
+                        }
                     }
                 }
+                Lifecycle.Event.ON_PAUSE,
+                Lifecycle.Event.ON_STOP -> {
+                    isScreenResumed = false
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -186,13 +205,50 @@ fun HomeScreen(
         { focusedMovieState.value }
     }
 
+    val focusedMovie = focusedMovieState.value
+    val focusedMovieId = focusedMovie?.movieId
+    val focusedMediaType = focusedMovie?.mediaType
+
+    LaunchedEffect(focusedMovieId, focusedMediaType, isSidebarExpanded, isScrolling, isScreenResumed) {
+        settledMovieId = null
+        endedOrFailedMovieId = null
+        if (focusedMovie == null) {
+            viewModel.clearHeroTrailer()
+            return@LaunchedEffect
+        }
+        if (!isScreenResumed || isSidebarExpanded || isScrolling) {
+            return@LaunchedEffect
+        }
+        viewModel.requestHeroTrailer(focusedMovie)
+        delay(2500L)
+        settledMovieId = focusedMovie.movieId
+    }
+
+    val shouldPlayHeroTrailer =
+        isScreenResumed &&
+            !isSidebarExpanded &&
+            !isScrolling &&
+            settledMovieId != null &&
+            settledMovieId == heroTrailerState.mediaId &&
+            heroTrailerState.source != null &&
+            endedOrFailedMovieId != settledMovieId
+
     HomeBaseLayout(
         selectedSidebarItem = SidebarItemType.HOME,
         onSidebarItemSelected = onSidebarItemSelected,
         focusedMovieProvider = focusedMovieProvider,
         showLoadingOverlay = loading && rows.isEmpty(),
         navFocusRequester = navFocusRequester,
-        contentFocusRequester = contentFocusRequester
+        contentFocusRequester = contentFocusRequester,
+        onSidebarExpandedChange = { isSidebarExpanded = it },
+        trailerOverlay = {
+            HomeHeroTrailerLayer(
+                source = heroTrailerState.source,
+                shouldPlay = shouldPlayHeroTrailer,
+                onTrailerEnded = { endedOrFailedMovieId = settledMovieId },
+                onTrailerError = { endedOrFailedMovieId = settledMovieId }
+            )
+        }
     ) { modifier ->
         // THE VIEWPORT
         Box(

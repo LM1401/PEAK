@@ -19,6 +19,17 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
 import android.content.Context
+import com.example.peak.PeakDependencyProvider
+import com.example.peak.trailer.TrailerPlaybackSource
+import com.example.peak.trailer.TrailerService
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+data class HeroTrailerState(
+    val mediaId: String? = null,
+    val source: TrailerPlaybackSource? = null,
+    val isLoading: Boolean = false
+)
 
 /**
  * ViewModel for the Home screen.
@@ -28,8 +39,14 @@ import android.content.Context
 class HomeViewModel(
     private val repository: MovieRepository,
     private val continueWatchingRepository: com.example.peak.data.repository.ContinueWatchingRepository,
-    context: Context
+    context: Context,
+    private val trailerService: TrailerService = PeakDependencyProvider.getTrailerService()
 ) : ViewModel() {
+
+    companion object {
+        private const val HERO_TRAILER_DEBOUNCE_MS = 350L
+        private const val HERO_TRAILER_STARTUP_GRACE_MS = 1500L
+    }
 
     private val appContext = context.applicationContext
     private val imageLoader = com.example.peak.ui.image.PeakImageLoader.getInstance(appContext)
@@ -53,6 +70,13 @@ class HomeViewModel(
     private val _apiRowsMap = MutableStateFlow<Map<String, Row>>(emptyMap())
     private var focusDebounceJob: Job? = null
     private var hasUserInteracted = false
+
+    private val _heroTrailerState = MutableStateFlow(HeroTrailerState())
+    val heroTrailerState: StateFlow<HeroTrailerState> = _heroTrailerState.asStateFlow()
+    private var trailerFetchJob: Job? = null
+    private var activeTrailerMediaId: String? = null
+    private var activeTrailerMediaType: MediaType? = null
+    private val startupCreatedAtMs = System.currentTimeMillis()
 
     private val _enrichedPreviews = MutableStateFlow<Map<String, Movie>>(emptyMap())
     val enrichedPreviews: StateFlow<Map<String, Movie>> = _enrichedPreviews.asStateFlow()
@@ -352,17 +376,81 @@ class HomeViewModel(
         hasUserInteracted = true
         // Selection logic
     }
+
+    fun requestHeroTrailer(movie: Movie) {
+        if (movie.movieId.isBlank()) return
+        if (activeTrailerMediaId == movie.movieId &&
+            activeTrailerMediaType == movie.mediaType &&
+            _heroTrailerState.value.mediaId == movie.movieId
+        ) {
+            return
+        }
+
+        trailerFetchJob?.cancel()
+        activeTrailerMediaId = movie.movieId
+        activeTrailerMediaType = movie.mediaType
+        _heroTrailerState.value = HeroTrailerState(
+            mediaId = movie.movieId,
+            source = null,
+            isLoading = false
+        )
+
+        trailerFetchJob = viewModelScope.launch {
+            val graceRemainingMs =
+                (HERO_TRAILER_STARTUP_GRACE_MS - (System.currentTimeMillis() - startupCreatedAtMs))
+                    .coerceAtLeast(0L)
+            delay(maxOf(HERO_TRAILER_DEBOUNCE_MS, graceRemainingMs))
+
+            if (activeTrailerMediaId != movie.movieId || activeTrailerMediaType != movie.mediaType) {
+                return@launch
+            }
+
+            _heroTrailerState.update { current ->
+                if (current.mediaId == movie.movieId) current.copy(isLoading = true) else current
+            }
+
+            val source = withContext(Dispatchers.IO) {
+                trailerService.getTrailerPlaybackSource(
+                    tmdbId = movie.movieId,
+                    mediaType = movie.mediaType
+                )
+            }
+
+            val currentFocus = _focusState.value
+            val focusMatches = currentFocus == null ||
+                (currentFocus.movieId == movie.movieId && currentFocus.mediaType == movie.mediaType)
+            if (activeTrailerMediaId == movie.movieId &&
+                activeTrailerMediaType == movie.mediaType &&
+                focusMatches
+            ) {
+                _heroTrailerState.value = HeroTrailerState(
+                    mediaId = movie.movieId,
+                    source = source,
+                    isLoading = false
+                )
+            }
+        }
+    }
+
+    fun clearHeroTrailer() {
+        trailerFetchJob?.cancel()
+        trailerFetchJob = null
+        activeTrailerMediaId = null
+        activeTrailerMediaType = null
+        _heroTrailerState.value = HeroTrailerState()
+    }
 }
 
 class HomeViewModelFactory(
     private val repository: MovieRepository,
     private val continueWatchingRepository: com.example.peak.data.repository.ContinueWatchingRepository,
-    private val context: Context
+    private val context: Context,
+    private val trailerService: TrailerService = PeakDependencyProvider.getTrailerService()
 ) : ViewModelProvider.Factory {
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         if (modelClass.isAssignableFrom(HomeViewModel::class.java)) {
             @Suppress("UNCHECKED_CAST")
-            return HomeViewModel(repository, continueWatchingRepository, context) as T
+            return HomeViewModel(repository, continueWatchingRepository, context, trailerService) as T
         }
         throw IllegalArgumentException("Unknown ViewModel class")
     }

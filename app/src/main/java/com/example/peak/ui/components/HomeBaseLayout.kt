@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.tv.material3.MaterialTheme
@@ -40,6 +41,8 @@ fun HomeBaseLayout(
                 .focusProperties { canFocus = false }
         )
     },
+    trailerOverlay: (@Composable BoxScope.() -> Unit)? = null,
+    onSidebarExpandedChange: ((Boolean) -> Unit)? = null,
     rowsContent: @Composable (Modifier) -> Unit
 ) {
     Box(
@@ -52,6 +55,15 @@ fun HomeBaseLayout(
             focusedMovieProvider = focusedMovieProvider,
             modifier = Modifier.fillMaxSize().zIndex(0f)
         )
+        if (trailerOverlay != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(0.5f)
+            ) {
+                trailerOverlay()
+            }
+        }
         HomeGradientsOverlay(
             modifier = Modifier.fillMaxSize().zIndex(1f)
         )
@@ -70,17 +82,25 @@ fun HomeBaseLayout(
 
         // LAYER 4 — SIDEBAR NAVIGATION HUD (zIndex 4)
         // Overlay Sidebar: Does not push content, transparent/gradient background.
+        val sidebarModifier = Modifier
+            .align(Alignment.CenterStart)
+            .zIndex(4f)
+            .focusRequester(navFocusRequester)
+            .focusProperties {
+                right = contentFocusRequester
+            }
+            .let { base ->
+                if (onSidebarExpandedChange != null) {
+                    base.onFocusChanged { onSidebarExpandedChange(it.hasFocus) }
+                } else {
+                    base
+                }
+            }
         Sidebar(
             selectedItem = selectedSidebarItem,
             onItemSelected = onSidebarItemSelected,
             onMoveRight = { contentFocusRequester.requestFocus() },
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .zIndex(4f)
-                .focusRequester(navFocusRequester)
-                .focusProperties {
-                    right = contentFocusRequester
-                }
+            modifier = sidebarModifier
         )
 
         // LAYER 5 — LOADING OVERLAY (zIndex 20)
