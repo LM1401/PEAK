@@ -4,22 +4,30 @@ import android.util.Log
 import androidx.compose.animation.*
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.*
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.example.peak.domain.model.BrandPresentationStyle
 import com.example.peak.domain.model.Movie
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PlayArrow
-import com.example.peak.domain.model.formatBrandingText
+import com.example.peak.ui.image.LogoLegibilityTransformation
+import com.example.peak.ui.image.PeakImageLoader
 
 private val HERO_CONTENT_WIDTH = 640.dp
 private val HERO_COMPACT_SYNOPSIS_MAX_WIDTH = 330.dp
@@ -191,48 +199,25 @@ fun HeroSection(
                     ) {
                         // 1. BRAND IDENTITY BADGE
                         val brand = currentMovie.brand
-                        if (brand != null && brand.isDisplayable) {
-                            val brandText = brand.formatPresentationText()
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.PlayArrow,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = brandText.uppercase(),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White.copy(alpha = 0.9f),
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 2.sp
-                                )
+                        val rawStudioName = when {
+                            brand != null && brand.isDisplayable ->
+                                brand.presentationName?.takeIf { it.isNotBlank() } ?: brand.displayName
+                            currentMovie.productionCompany.isNotBlank() ->
+                                currentMovie.productionCompany
+                            else -> null
+                        }
+                        val studioLogoUrl = currentMovie.studioLogoUrl?.takeIf { it.isNotBlank() }
+                        if (!studioLogoUrl.isNullOrBlank() || !rawStudioName.isNullOrBlank()) {
+                            val presentationLabel = when (brand?.presentationStyle) {
+                                BrandPresentationStyle.ORIGINAL -> "ORIGINAL"
+                                BrandPresentationStyle.EXCLUSIVE -> "EXCLUSIVE"
+                                else -> "PRESENTS"
                             }
-                            Spacer(modifier = Modifier.height(12.dp))
-                        } else if (currentMovie.productionCompany.isNotBlank()) {
-                            val legacyText = formatBrandingText(currentMovie.productionCompany)
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.PlayArrow,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = legacyText.uppercase(),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White.copy(alpha = 0.9f),
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 2.sp
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(4.dp))
+                            StudioBadgeRow(
+                                studioLogoUrl = studioLogoUrl,
+                                studioName = rawStudioName.orEmpty(),
+                                presentationLabel = presentationLabel
+                            )
                         }
 
                         // 2. TITLE OR LOGO ARTWORK (Unified Cinematic Presentation)
@@ -372,5 +357,143 @@ fun HeroSection(
                     Spacer(modifier = Modifier.fillMaxWidth().height(200.dp))
                 }
             }
+    }
+}
+
+private val SHARED_STUDIO_LOGO_TRANSFORMATION =
+    LogoLegibilityTransformation(liftDarkInkOnColoredLogos = true)
+
+private const val DEFAULT_STUDIO_LOGO_ASPECT_RATIO = 2.2f
+private const val TALL_STUDIO_LOGO_ASPECT_THRESHOLD = 1.85f
+private const val WIDE_STUDIO_LOGO_ASPECT_THRESHOLD = 3.6f
+
+private fun normalizeStudioForMatching(raw: String): String {
+    return raw.trim()
+        .replace(Regex("^(a|an)\\s+", RegexOption.IGNORE_CASE), "")
+        .replace(
+            Regex("\\s+(presents|original|originals|production|productions|exclusive)$", RegexOption.IGNORE_CASE),
+            ""
+        )
+        .replace(Regex("\\s+"), " ")
+        .trim()
+}
+
+@Composable
+private fun StudioBadgeRow(
+    studioLogoUrl: String?,
+    studioName: String,
+    presentationLabel: String,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val imageLoader = remember(context) { PeakImageLoader.getInstance(context) }
+    var logoLoadFailed by remember(studioLogoUrl) { mutableStateOf(false) }
+    var logoAspectRatio by remember(studioLogoUrl) {
+        mutableFloatStateOf(DEFAULT_STUDIO_LOGO_ASPECT_RATIO)
+    }
+
+    val cleanedStudio = remember(studioName) { normalizeStudioForMatching(studioName) }
+    val showStudioLogo = !studioLogoUrl.isNullOrBlank() && !logoLoadFailed
+
+    if (!showStudioLogo && cleanedStudio.isEmpty()) return
+
+    val isTallEmblem = showStudioLogo && logoAspectRatio < TALL_STUDIO_LOGO_ASPECT_THRESHOLD
+    val isUltraWide = showStudioLogo && logoAspectRatio > WIDE_STUDIO_LOGO_ASPECT_THRESHOLD
+    val bottomSpacing = if (isTallEmblem) 10.dp else 8.dp
+
+    Row(
+        modifier = modifier.padding(bottom = bottomSpacing),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (showStudioLogo) {
+            val transformation = SHARED_STUDIO_LOGO_TRANSFORMATION
+            val logoMemoryKey = remember(studioLogoUrl) {
+                PeakImageLoader.getLogoMemoryCacheKey(studioLogoUrl, transformation.cacheKey)
+            }
+            val logoRequest = remember(studioLogoUrl, logoMemoryKey) {
+                ImageRequest.Builder(context)
+                    .data(studioLogoUrl)
+                    .memoryCacheKey(logoMemoryKey)
+                    .diskCacheKey(studioLogoUrl)
+                    .transformations(transformation)
+                    .allowHardware(true)
+                    .build()
+            }
+            val logoSizeModifier = when {
+                isTallEmblem -> Modifier
+                    .height(34.dp)
+                    .widthIn(max = 96.dp)
+                isUltraWide -> Modifier
+                    .height(20.dp)
+                    .widthIn(max = 180.dp)
+                else -> Modifier
+                    .height(24.dp)
+                    .widthIn(max = 150.dp)
+            }
+            AsyncImage(
+                model = logoRequest,
+                imageLoader = imageLoader,
+                contentDescription = cleanedStudio.ifEmpty { null },
+                contentScale = ContentScale.Fit,
+                alignment = Alignment.CenterStart,
+                filterQuality = FilterQuality.Medium,
+                onSuccess = { state ->
+                    val intrinsic = state.painter.intrinsicSize
+                    if (intrinsic.isSpecified && intrinsic.width > 0f && intrinsic.height > 0f) {
+                        logoAspectRatio = intrinsic.width / intrinsic.height
+                    }
+                },
+                onError = { logoLoadFailed = true },
+                modifier = logoSizeModifier
+            )
+            if (isTallEmblem) {
+                Spacer(modifier = Modifier.width(10.dp))
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(18.dp)
+                        .background(Color.White.copy(alpha = 0.25f))
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = presentationLabel,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.14.em,
+                    color = Color.White.copy(alpha = 0.65f),
+                    maxLines = 1
+                )
+            } else {
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = presentationLabel,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.12.em,
+                    color = Color.White.copy(alpha = 0.55f),
+                    maxLines = 1
+                )
+            }
+        } else {
+            Text(
+                text = cleanedStudio.uppercase(),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.10.em,
+                color = Color.White.copy(alpha = 0.85f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 220.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = presentationLabel,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.12.em,
+                color = Color.White.copy(alpha = 0.55f),
+                maxLines = 1
+            )
+        }
     }
 }

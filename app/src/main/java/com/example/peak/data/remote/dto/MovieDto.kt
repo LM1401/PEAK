@@ -2,6 +2,8 @@ package com.example.peak.data.remote.dto
 
 import android.util.Log
 import com.example.peak.data.remote.recognition.ProductionCompanyRecognition
+import com.example.peak.domain.model.BrandIdentity
+import com.example.peak.domain.model.BrandIdentityType
 import com.example.peak.domain.model.CastMember
 import com.example.peak.domain.model.LogoSource
 import com.example.peak.domain.model.MediaType
@@ -279,6 +281,13 @@ fun TmdbMovie.toEnrichedMovie(mediaType: MediaType): Movie {
         mediaType = mediaType
     )
 
+    val studioLogoUrl = selectStudioLogoUrl(
+        productionCompanies = productionCompanies,
+        networks = networks,
+        brandIdentity = brandIdentity,
+        mediaType = mediaType
+    )
+
     val titleLogoUrl = selectBestTitleLogo(images?.logos)
     val logoAspectRatio = images?.logos?.find { logo ->
         logo.filePath?.let { "https://image.tmdb.org/t/p/w500$it" } == titleLogoUrl
@@ -304,6 +313,7 @@ fun TmdbMovie.toEnrichedMovie(mediaType: MediaType): Movie {
         ageRating = certification,
         productionCompany = brandIdentity?.displayName ?: "",
         brand = brandIdentity,
+        studioLogoUrl = studioLogoUrl,
         titleLogoUrl = titleLogoUrl,
         logoAspectRatio = logoAspectRatio,
         logoSource = logoSource,
@@ -311,6 +321,60 @@ fun TmdbMovie.toEnrichedMovie(mediaType: MediaType): Movie {
         isEnriched = true,
         imdbId = resolvedImdbId
     )
+}
+
+/**
+ * Resolves the official TMDb studio/network logo URL (`w500`) from `production_companies` / `networks`.
+ * Prefers the company matching the resolved [brandIdentity], falling back to the first company with a valid logo path.
+ */
+fun selectStudioLogoUrl(
+    productionCompanies: List<TmdbCompany>?,
+    networks: List<TmdbCompany>?,
+    brandIdentity: BrandIdentity?,
+    mediaType: MediaType
+): String? {
+    val orderedCandidates = if (mediaType == MediaType.TV) {
+        networks.orEmpty() + productionCompanies.orEmpty()
+    } else {
+        productionCompanies.orEmpty() + networks.orEmpty()
+    }
+
+    val withLogo = orderedCandidates.filter { company ->
+        val path = company.logoPath
+        !path.isNullOrBlank() && !path.endsWith(".svg", ignoreCase = true)
+    }
+    if (withLogo.isEmpty()) return null
+
+    val brandNames = listOfNotNull(
+        brandIdentity?.presentationName?.takeIf { it.isNotBlank() },
+        brandIdentity?.displayName?.takeIf { it.isNotBlank() }
+    ).map { it.trim().lowercase() }.distinct()
+
+    val matchedByName = if (brandNames.isNotEmpty()) {
+        withLogo.firstOrNull { company ->
+            val companyLower = company.name.trim().lowercase()
+            brandNames.any { brandName ->
+                companyLower == brandName ||
+                    companyLower.contains(brandName) ||
+                    brandName.contains(companyLower)
+            }
+        }
+    } else {
+        null
+    }
+
+    val matchedById = if (matchedByName == null &&
+        brandIdentity != null &&
+        brandIdentity.type != BrandIdentityType.STREAMER &&
+        brandIdentity.tmdbCompanyId != null
+    ) {
+        withLogo.firstOrNull { it.id == brandIdentity.tmdbCompanyId }
+    } else {
+        null
+    }
+
+    val selected = matchedByName ?: matchedById ?: withLogo.firstOrNull()
+    return selected?.logoPath?.takeIf { it.isNotBlank() }?.let { "https://image.tmdb.org/t/p/w500$it" }
 }
 
 /**

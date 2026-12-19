@@ -50,6 +50,7 @@ data class Movie(
     val genres: String = "",
     val productionCompany: String = "",
     val brand: BrandIdentity? = null,
+    val studioLogoUrl: String? = null,
     val titleLogoUrl: String? = null,
     val logoAspectRatio: Float? = null,
     val logoSource: LogoSource = LogoSource.PEAK_FALLBACK,
