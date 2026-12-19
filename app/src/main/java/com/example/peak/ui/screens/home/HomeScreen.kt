@@ -280,6 +280,11 @@ fun HomeScreen(
     }
 
     val density = LocalDensity.current
+    val backdropAlpha by animateFloatAsState(
+        targetValue = targetPresentationSpec.backdropAlpha,
+        animationSpec = tween(durationMillis = 380),
+        label = "heroBackdropAlpha"
+    )
     val scrimAlpha by animateFloatAsState(
         targetValue = targetPresentationSpec.scrimAlpha,
         animationSpec = tween(durationMillis = 380),
@@ -324,8 +329,9 @@ fun HomeScreen(
         contentFocusRequester = contentFocusRequester,
         synopsisAlphaProvider = { synopsisAlpha },
         compactSynopsis = true,
-        trailerOverlayZIndex = if (targetPresentationSpec.framedTopRight) 1.5f else 0.5f,
+        trailerOverlayZIndex = 0.5f,
         onSidebarExpandedChange = { isSidebarExpanded = it },
+        backdropAlphaProvider = { backdropAlpha },
         scrimAlphaProvider = { scrimAlpha },
         rowsAlphaProvider = { rowsAlpha },
         rowsTranslationYProvider = { rowsTranslationYPx },

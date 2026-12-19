@@ -50,6 +50,7 @@ fun HomeBaseLayout(
     trailerOverlay: (@Composable BoxScope.() -> Unit)? = null,
     trailerOverlayZIndex: Float = 0.5f,
     onSidebarExpandedChange: ((Boolean) -> Unit)? = null,
+    backdropAlphaProvider: () -> Float = { 1f },
     scrimAlphaProvider: () -> Float = { 1f },
     rowsAlphaProvider: () -> Float = { 1f },
     rowsTranslationYProvider: () -> Float = { 0f },
@@ -66,7 +67,10 @@ fun HomeBaseLayout(
         // LAYER 1 — BACKGROUND (zIndex 0-1)
         CinematicBackground(
             focusedMovieProvider = focusedMovieProvider,
-            modifier = Modifier.fillMaxSize().zIndex(0f)
+            modifier = Modifier
+                .fillMaxSize()
+                .zIndex(0f)
+                .graphicsLayer { alpha = backdropAlphaProvider() }
         )
         if (trailerOverlay != null) {
             Box(

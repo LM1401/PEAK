@@ -7,7 +7,9 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.TransferListener
+import java.util.Locale
 
 /**
  * A DataSource.Factory that wraps DefaultHttpDataSource and appends YouTube's
@@ -15,7 +17,8 @@ import androidx.media3.datasource.TransferListener
  * kills) connections that try to download full adaptive streams in one shot,
  * but honours chunked range-param requests at full speed.
  *
- * Only activates for googlevideo.com URLs; all other URLs pass through untouched.
+ * Only activates for YouTube progressive/DASH `/videoplayback` URLs; HLS manifests,
+ * HLS segments, and all other URLs pass through untouched.
  */
 @UnstableApi
 class YoutubeChunkedDataSourceFactory(
@@ -27,6 +30,26 @@ class YoutubeChunkedDataSourceFactory(
 
         /** 10 MB chunks – large enough to avoid too many requests, small enough to dodge throttle. */
         private const val CHUNK_SIZE = 10L * 1024 * 1024
+
+        private fun shouldUseChunkedRange(uri: Uri): Boolean {
+            val host = uri.host.orEmpty()
+            if (!host.contains("googlevideo.com", ignoreCase = true) ||
+                host.startsWith("manifest.", ignoreCase = true)
+            ) {
+                return false
+            }
+
+            val lowerPath = uri.path.orEmpty().lowercase(Locale.US)
+            val isVideoPlaybackEndpoint =
+                (lowerPath == "/videoplayback") || (lowerPath == "/videoplayback/")
+            if (!isVideoPlaybackEndpoint) {
+                return false
+            }
+
+            // Progressive/DASH /videoplayback URLs carry query parameters (expire, itag, etc.)
+            // and must not already have an explicit range parameter.
+            return !uri.encodedQuery.isNullOrBlank() && uri.getQueryParameter("range") == null
+        }
     }
 
     override fun createDataSource(): DataSource {
@@ -39,12 +62,12 @@ class YoutubeChunkedDataSourceFactory(
     }
 
     private class YoutubeChunkedDataSource(
-        private val upstream: DefaultHttpDataSource,
+        private val upstream: HttpDataSource,
         private val chunkSize: Long
     ) : DataSource {
 
         private var currentUri: Uri? = null
-        private var isYouTubeStream = false
+        private var bypassChunking = false
         private var totalContentLength = C.LENGTH_UNSET.toLong()
         private var currentChunkStart = 0L
         private var currentChunkEnd = 0L
@@ -58,10 +81,10 @@ class YoutubeChunkedDataSourceFactory(
         override fun open(dataSpec: DataSpec): Long {
             val uri = dataSpec.uri
             currentUri = uri
-            val host = uri.host.orEmpty()
-            isYouTubeStream = host.contains("googlevideo.com", ignoreCase = true)
+            bypassChunking = !shouldUseChunkedRange(uri)
 
-            if (!isYouTubeStream) {
+            if (bypassChunking) {
+                originalDataSpec = null
                 return upstream.open(dataSpec)
             }
 
@@ -98,7 +121,7 @@ class YoutubeChunkedDataSourceFactory(
         }
 
         override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
-            if (!isYouTubeStream) {
+            if (bypassChunking) {
                 return upstream.read(buffer, offset, length)
             }
 
@@ -133,12 +156,22 @@ class YoutubeChunkedDataSourceFactory(
             return bytesRead
         }
 
-        override fun getUri(): Uri? = upstream.uri ?: currentUri
+        override fun getUri(): Uri? = if (bypassChunking) upstream.uri else (upstream.uri ?: currentUri)
+
+        override fun getResponseHeaders(): Map<String, List<String>> = upstream.responseHeaders
 
         override fun close() {
-            upstream.close()
-            currentUri = null
-            originalDataSpec = null
+            try {
+                upstream.close()
+            } finally {
+                bypassChunking = false
+                currentUri = null
+                originalDataSpec = null
+                totalContentLength = C.LENGTH_UNSET.toLong()
+                currentChunkStart = 0L
+                currentChunkEnd = 0L
+                bytesReadInChunk = 0L
+            }
         }
     }
 }

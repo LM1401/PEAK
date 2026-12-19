@@ -4,12 +4,10 @@ import android.view.LayoutInflater
 import androidx.annotation.OptIn
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -20,12 +18,13 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -38,6 +37,8 @@ import androidx.media3.ui.PlayerView
 import com.example.peak.PeakDependencyProvider
 import com.example.peak.R
 import kotlinx.coroutines.delay
+
+private val HeroCanvasColor = Color(0xFF040B16)
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -163,12 +164,10 @@ fun HomeHeroTrailerLayer(
     }
 
     val frameModifier = if (framedTopRight) {
-        val pipShape = RoundedCornerShape(14.dp)
         Modifier
-            .padding(top = 16.dp, end = 36.dp)
-            .size(width = 320.dp, height = 180.dp)
-            .clip(pipShape)
-            .border(1.dp, Color.White.copy(alpha = 0.16f), pipShape)
+            .fillMaxWidth(0.66f)
+            .fillMaxHeight(0.50f)
+            .clipToBounds()
     } else {
         Modifier.fillMaxSize()
     }
@@ -208,6 +207,34 @@ fun HomeHeroTrailerLayer(
                 },
                 modifier = Modifier.fillMaxSize()
             )
+            if (framedTopRight) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .drawWithCache {
+                            val leftMelt = Brush.horizontalGradient(
+                                0.0f to HeroCanvasColor,
+                                0.12f to HeroCanvasColor,
+                                0.38f to HeroCanvasColor.copy(alpha = 0.65f),
+                                0.62f to Color.Transparent,
+                                startX = 0f,
+                                endX = size.width
+                            )
+                            val bottomMelt = Brush.verticalGradient(
+                                0.0f to Color.Transparent,
+                                0.38f to Color.Transparent,
+                                0.72f to HeroCanvasColor.copy(alpha = 0.80f),
+                                1.0f to HeroCanvasColor,
+                                startY = 0f,
+                                endY = size.height
+                            )
+                            onDrawBehind {
+                                drawRect(brush = leftMelt)
+                                drawRect(brush = bottomMelt)
+                            }
+                        }
+                )
+            }
         }
     }
 }

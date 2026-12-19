@@ -4,7 +4,7 @@ import androidx.compose.runtime.Immutable
 
 enum class HeroTrailerStyle(val storageValue: String, val label: String) {
     CINEMA_EXPAND("cinema_expand", "Cinema Expand"),
-    TOP_RIGHT_WINDOW("top_right_window", "Top-Right Window"),
+    TOP_RIGHT_WINDOW("top_right_window", "Netflix Style"),
     SUBTLE_DIM("subtle_dim", "Subtle Dim"),
     OFF("off", "Off");
 
@@ -24,6 +24,7 @@ enum class HeroTrailerStyle(val storageValue: String, val label: String) {
 
 @Immutable
 data class HeroTrailerPresentationSpec(
+    val backdropAlpha: Float = 1f,
     val scrimAlpha: Float = 1f,
     val rowsAlpha: Float = 1f,
     val rowsTranslationYDp: Float = 0f,
@@ -39,6 +40,7 @@ data class HeroTrailerPresentationSpec(
         ): HeroTrailerPresentationSpec {
             if (!isTrailerVisible) {
                 return HeroTrailerPresentationSpec(
+                    backdropAlpha = 1f,
                     scrimAlpha = 1f,
                     rowsAlpha = 1f,
                     rowsTranslationYDp = 0f,
@@ -51,6 +53,7 @@ data class HeroTrailerPresentationSpec(
 
             return when (style) {
                 HeroTrailerStyle.CINEMA_EXPAND -> HeroTrailerPresentationSpec(
+                    backdropAlpha = 1f,
                     scrimAlpha = 0.35f,
                     rowsAlpha = 0f,
                     rowsTranslationYDp = 64f,
@@ -60,7 +63,8 @@ data class HeroTrailerPresentationSpec(
                     framedTopRight = false
                 )
                 HeroTrailerStyle.TOP_RIGHT_WINDOW -> HeroTrailerPresentationSpec(
-                    scrimAlpha = 1f,
+                    backdropAlpha = 0f,
+                    scrimAlpha = 0f,
                     rowsAlpha = 1f,
                     rowsTranslationYDp = 0f,
                     synopsisAlpha = 1f,
@@ -69,6 +73,7 @@ data class HeroTrailerPresentationSpec(
                     framedTopRight = true
                 )
                 HeroTrailerStyle.SUBTLE_DIM -> HeroTrailerPresentationSpec(
+                    backdropAlpha = 1f,
                     scrimAlpha = 0.55f,
                     rowsAlpha = 0.35f,
                     rowsTranslationYDp = 28f,

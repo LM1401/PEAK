@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.*
@@ -21,18 +22,23 @@ import androidx.compose.material.icons.filled.PlayArrow
 import com.example.peak.domain.model.formatBrandingText
 
 private val HERO_CONTENT_WIDTH = 640.dp
-private val HERO_COMPACT_SYNOPSIS_MAX_WIDTH = 420.dp
+private val HERO_COMPACT_SYNOPSIS_MAX_WIDTH = 330.dp
+private const val HERO_SYNOPSIS_SHORT_SENTENCE_MAX = 75
+private const val HERO_SYNOPSIS_TWO_SENTENCE_MAX = 150
+private const val HERO_SYNOPSIS_SINGLE_SENTENCE_MAX = 155
+private const val HERO_SYNOPSIS_CLAUSE_MIN = 90
 private val HERO_SYNOPSIS_ABBREVIATIONS = setOf(
     "dr.", "mr.", "mrs.", "ms.", "st.", "jr.", "sr.", "u.s.", "u.k."
 )
+private val HERO_SYNOPSIS_CLAUSE_DELIMITERS = listOf(
+    ", ", "; ", " — ", " - ", " and ", " but ", " while ", " which "
+)
 
-fun formatHeroSynopsis(raw: String, maxChars: Int = 125): String {
-    val normalized = raw.trim().replace(Regex("\\s+"), " ")
-    if (normalized.isEmpty()) return ""
-
-    var sentenceEndIndex = -1
+private fun splitFirstTwoSentences(normalized: String): List<String> {
+    val sentences = mutableListOf<String>()
+    var sentenceStart = 0
     var i = 0
-    while (i < normalized.length) {
+    while (i < normalized.length && sentences.size < 2) {
         val ch = normalized[i]
         if (ch == '.' || ch == '!' || ch == '?') {
             val isPartOfEllipsis =
@@ -64,8 +70,17 @@ fun formatHeroSynopsis(raw: String, maxChars: Int = 125): String {
                         }
                     }
                     if (!isAbbreviation) {
-                        sentenceEndIndex = endAfterQuotes
-                        break
+                        val sentence = normalized.substring(sentenceStart, endAfterQuotes + 1).trim()
+                        if (sentence.isNotEmpty()) {
+                            sentences.add(sentence)
+                        }
+                        var nextStart = endAfterQuotes + 1
+                        while (nextStart < normalized.length && normalized[nextStart].isWhitespace()) {
+                            nextStart++
+                        }
+                        sentenceStart = nextStart
+                        i = nextStart
+                        continue
                     }
                 }
             }
@@ -73,19 +88,63 @@ fun formatHeroSynopsis(raw: String, maxChars: Int = 125): String {
         i++
     }
 
-    val firstSentence = if (sentenceEndIndex != -1) {
-        normalized.substring(0, sentenceEndIndex + 1)
-    } else {
-        normalized
+    if (sentences.size < 2 && sentenceStart < normalized.length) {
+        val remainder = normalized.substring(sentenceStart).trim()
+        if (remainder.isNotEmpty()) {
+            sentences.add(remainder)
+        }
     }
 
-    if (firstSentence.length <= maxChars) return firstSentence
+    return sentences
+}
 
-    val limit = maxChars.coerceAtLeast(1)
-    val slice = firstSentence.substring(0, limit)
-    val lastSpace = slice.lastIndexOf(' ')
-    val trimmed = if (lastSpace > 0) {
-        slice.substring(0, lastSpace)
+fun formatHeroSynopsis(raw: String): String {
+    val normalized = raw.trim().replace(Regex("\\s+"), " ")
+    if (normalized.isEmpty()) return ""
+
+    val sentences = splitFirstTwoSentences(normalized)
+    val firstSentence = sentences.firstOrNull().orEmpty()
+    if (firstSentence.isEmpty()) return ""
+
+    val secondSentence = sentences.getOrNull(1)
+    if (firstSentence.length <= HERO_SYNOPSIS_SHORT_SENTENCE_MAX && secondSentence != null) {
+        val combined = "$firstSentence $secondSentence"
+        if (combined.length <= HERO_SYNOPSIS_TWO_SENTENCE_MAX) {
+            return combined
+        }
+    }
+
+    if (firstSentence.length <= HERO_SYNOPSIS_SINGLE_SENTENCE_MAX) {
+        return firstSentence
+    }
+
+    var bestClauseCut = -1
+    for (delimiter in HERO_SYNOPSIS_CLAUSE_DELIMITERS) {
+        val cutIndex = firstSentence.lastIndexOf(
+            string = delimiter,
+            startIndex = HERO_SYNOPSIS_SINGLE_SENTENCE_MAX,
+            ignoreCase = true
+        )
+        if (cutIndex in HERO_SYNOPSIS_CLAUSE_MIN..HERO_SYNOPSIS_SINGLE_SENTENCE_MAX && cutIndex > bestClauseCut) {
+            bestClauseCut = cutIndex
+        }
+    }
+
+    if (bestClauseCut != -1) {
+        val trimmed = firstSentence
+            .substring(0, bestClauseCut)
+            .trimEnd(' ', ',', ';', ':', '-', '—')
+        return "$trimmed…"
+    }
+
+    val slice = firstSentence.substring(0, HERO_SYNOPSIS_SINGLE_SENTENCE_MAX)
+    val wordCut = if (firstSentence[HERO_SYNOPSIS_SINGLE_SENTENCE_MAX].isWhitespace()) {
+        HERO_SYNOPSIS_SINGLE_SENTENCE_MAX
+    } else {
+        slice.lastIndexOf(' ')
+    }
+    val trimmed = if (wordCut > 0) {
+        firstSentence.substring(0, wordCut)
     } else {
         slice
     }.trimEnd(' ', ',', ';', ':', '-', '—')
@@ -280,13 +339,31 @@ fun HeroSection(
                         } else {
                             Modifier.fillMaxWidth(0.85f)
                         }
+                        val synopsisFontSize = when {
+                            !compactSynopsis -> TextUnit.Unspecified
+                            synopsisText.length <= 90 -> 13.sp
+                            synopsisText.length <= 135 -> 12.5.sp
+                            else -> 12.sp
+                        }
+                        val synopsisLineHeight = when {
+                            !compactSynopsis -> 24.sp
+                            synopsisText.length <= 90 -> 18.sp
+                            synopsisText.length <= 135 -> 17.sp
+                            else -> 16.sp
+                        }
+                        val synopsisMaxLines = when {
+                            !compactSynopsis -> 2
+                            synopsisText.length <= 90 -> 2
+                            else -> 3
+                        }
                         Text(
                             text = synopsisText,
                             color = Color.White.copy(alpha = 0.60f),
                             style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 2,
+                            fontSize = synopsisFontSize,
+                            maxLines = synopsisMaxLines,
                             overflow = TextOverflow.Ellipsis,
-                            lineHeight = if (compactSynopsis) 20.sp else 24.sp,
+                            lineHeight = synopsisLineHeight,
                             modifier = synopsisWidthModifier
                                 .graphicsLayer { alpha = synopsisAlphaProvider() }
                         )
