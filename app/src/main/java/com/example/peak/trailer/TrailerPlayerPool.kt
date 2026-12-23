@@ -30,11 +30,12 @@ class TrailerPlayerPool(context: Context) {
 
     companion object {
         private const val TAG = "TrailerPlayerPool"
-        private const val LOW_RAM_TRAILER_BUFFER_MB = 48
-        private const val TRAILER_BUFFER_MB = 100
+        private const val LOW_RAM_TRAILER_BUFFER_MB = 12
+        private const val TRAILER_BUFFER_MB = 24
         private const val UP_TO_2GB_THRESHOLD_BYTES = 2_355L * 1024L * 1024L
         private const val MAX_TRAILER_WIDTH = 1920
         private const val MAX_TRAILER_HEIGHT = 1080
+        private const val TRAILER_INITIAL_BITRATE_ESTIMATE_BPS = 6_000_000L
     }
 
     private val appContext = context.applicationContext
@@ -148,10 +149,10 @@ class TrailerPlayerPool(context: Context) {
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                /* minBufferMs = */ 30_000,
-                /* maxBufferMs = */ 120_000,
-                /* bufferForPlaybackMs = */ 5_000,
-                /* bufferForPlaybackAfterRebufferMs = */ 10_000
+                /* minBufferMs = */ 8_000,
+                /* maxBufferMs = */ 20_000,
+                /* bufferForPlaybackMs = */ 1_500,
+                /* bufferForPlaybackAfterRebufferMs = */ 3_000
             )
             .setTargetBufferBytes(targetBufferMb * 1024 * 1024)
             .setPrioritizeTimeOverSizeThresholds(false)
@@ -161,19 +162,18 @@ class TrailerPlayerPool(context: Context) {
             setParameters(
                 buildUponParameters()
                     .setMaxVideoSize(MAX_TRAILER_WIDTH, MAX_TRAILER_HEIGHT)
-                    .setForceHighestSupportedBitrate(true)
             )
         }
 
         val bandwidthMeter = DefaultBandwidthMeter.Builder(appContext)
-            .setInitialBitrateEstimate(50_000_000L)
+            .setInitialBitrateEstimate(TRAILER_INITIAL_BITRATE_ESTIMATE_BPS)
             .build()
 
         return ExoPlayer.Builder(appContext)
             .setLoadControl(loadControl)
             .setTrackSelector(trackSelector)
             .setBandwidthMeter(bandwidthMeter)
-            .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
+            .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF)
             .build()
             .apply {
                 repeatMode = Player.REPEAT_MODE_OFF

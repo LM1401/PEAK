@@ -24,6 +24,9 @@ object ImageWarmingManager {
     private val inFlightDisposables = ConcurrentHashMap<String, coil.request.Disposable>()
     private val inFlightJobs = ConcurrentHashMap<String, Job>()
     private val SHARED_TRANSFORMATION = LogoLegibilityTransformation()
+    private val STUDIO_LOGO_TRANSFORMATION = LogoLegibilityTransformation(liftDarkInkOnColoredLogos = true)
+    private const val STUDIO_LOGO_WIDTH_PX = 360
+    private const val STUDIO_LOGO_HEIGHT_PX = 68
 
     fun cancelWarming(movie: Movie, cancelBackdropOnly: Boolean = false) {
         val baseKey = "${movie.mediaType.name}_${movie.movieId}"
@@ -117,6 +120,9 @@ object ImageWarmingManager {
         if (movie.isEnriched) {
             warmLogoOnIo(context, imageLoader, movie.mediaType, movie.movieId, movie.titleLogoUrl)
         }
+        if (!movie.studioLogoUrl.isNullOrBlank()) {
+            warmStudioLogoOnIo(context, imageLoader, movie.studioLogoUrl)
+        }
     }
 
     /**
@@ -145,15 +151,76 @@ object ImageWarmingManager {
         imageLoader: ImageLoader,
         mediaType: MediaType,
         mediaId: String,
-        logoUrl: String?
+        logoUrl: String?,
+        studioLogoUrl: String? = null
     ) {
-        if (logoUrl.isNullOrBlank()) return
+        val hasTitleLogo = !logoUrl.isNullOrBlank()
+        val hasStudioLogo = !studioLogoUrl.isNullOrBlank()
+        if (!hasTitleLogo && !hasStudioLogo) return
         val appContext = context.applicationContext ?: context
-        val logoMemoryKey = PeakImageLoader.getLogoMemoryCacheKey(logoUrl, SHARED_TRANSFORMATION.cacheKey)
-        val job = warmingScope.launch {
-            warmLogoOnIo(appContext, imageLoader, mediaType, mediaId, logoUrl)
+        if (hasTitleLogo) {
+            val logoMemoryKey = PeakImageLoader.getLogoMemoryCacheKey(logoUrl, SHARED_TRANSFORMATION.cacheKey)
+            val job = warmingScope.launch {
+                warmLogoOnIo(appContext, imageLoader, mediaType, mediaId, logoUrl)
+            }
+            inFlightJobs[logoMemoryKey] = job
         }
-        inFlightJobs[logoMemoryKey] = job
+        if (hasStudioLogo) {
+            warmStudioLogo(appContext, imageLoader, studioLogoUrl)
+        }
+    }
+
+    internal fun warmStudioLogo(
+        context: Context,
+        imageLoader: ImageLoader,
+        studioLogoUrl: String?
+    ) {
+        if (studioLogoUrl.isNullOrBlank()) return
+        val appContext = context.applicationContext ?: context
+        val studioMemoryKey = PeakImageLoader.getLogoMemoryCacheKey(
+            studioLogoUrl,
+            STUDIO_LOGO_TRANSFORMATION.cacheKey
+        )
+        val job = warmingScope.launch {
+            warmStudioLogoOnIo(appContext, imageLoader, studioLogoUrl)
+        }
+        inFlightJobs[studioMemoryKey] = job
+    }
+
+    private fun warmStudioLogoOnIo(
+        context: Context,
+        imageLoader: ImageLoader,
+        studioLogoUrl: String?
+    ) {
+        if (studioLogoUrl.isNullOrBlank()) return
+        val studioMemoryKey = PeakImageLoader.getLogoMemoryCacheKey(
+            studioLogoUrl,
+            STUDIO_LOGO_TRANSFORMATION.cacheKey
+        )
+        val isInMemory = imageLoader.memoryCache?.get(MemoryCache.Key(studioMemoryKey)) != null
+        if (isInMemory) {
+            finishKey(studioMemoryKey)
+        } else if (inFlightKeys.add(studioMemoryKey)) {
+            try {
+                val request = ImageRequest.Builder(context)
+                    .data(studioLogoUrl)
+                    .memoryCacheKey(studioMemoryKey)
+                    .diskCacheKey(studioLogoUrl)
+                    .size(STUDIO_LOGO_WIDTH_PX, STUDIO_LOGO_HEIGHT_PX)
+                    .transformations(STUDIO_LOGO_TRANSFORMATION)
+                    .allowHardware(true)
+                    .crossfade(false)
+                    .listener(
+                        onSuccess = { _, _ -> finishKey(studioMemoryKey) },
+                        onError = { _, _ -> finishKey(studioMemoryKey) },
+                        onCancel = { _ -> finishKey(studioMemoryKey) }
+                    )
+                    .build()
+                inFlightDisposables[studioMemoryKey] = imageLoader.enqueue(request)
+            } catch (_: Throwable) {
+                finishKey(studioMemoryKey)
+            }
+        }
     }
 
     private fun warmLogoOnIo(

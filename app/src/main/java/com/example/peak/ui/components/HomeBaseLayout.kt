@@ -35,6 +35,7 @@ fun HomeBaseLayout(
     contentFocusRequester: FocusRequester = remember { FocusRequester() },
     synopsisAlphaProvider: () -> Float = { 1f },
     compactSynopsis: Boolean = false,
+    trailerOverlay: (@Composable BoxScope.() -> Unit)? = null,
     heroHud: (@Composable BoxScope.() -> Unit)? = {
         HeroSection(
             focusedMovieProvider = focusedMovieProvider,
@@ -42,12 +43,12 @@ fun HomeBaseLayout(
                 .align(Alignment.TopStart)
                 .padding(start = HomeConstants.HOME_CONTENT_START_PADDING, top = 16.dp)
                 .zIndex(3f)
+                .graphicsLayer()
                 .focusProperties { canFocus = false },
-            synopsisAlphaProvider = synopsisAlphaProvider,
+            synopsisAlphaProvider = if (trailerOverlay != null) synopsisAlphaProvider else null,
             compactSynopsis = compactSynopsis
         )
     },
-    trailerOverlay: (@Composable BoxScope.() -> Unit)? = null,
     trailerOverlayZIndex: Float = 0.5f,
     onSidebarExpandedChange: ((Boolean) -> Unit)? = null,
     backdropAlphaProvider: () -> Float = { 1f },
@@ -70,7 +71,13 @@ fun HomeBaseLayout(
             modifier = Modifier
                 .fillMaxSize()
                 .zIndex(0f)
-                .graphicsLayer { alpha = backdropAlphaProvider() }
+                .let { base ->
+                    if (trailerOverlay != null) {
+                        base.graphicsLayer { alpha = backdropAlphaProvider() }
+                    } else {
+                        base.graphicsLayer()
+                    }
+                }
         )
         if (trailerOverlay != null) {
             Box(
@@ -85,16 +92,28 @@ fun HomeBaseLayout(
             modifier = Modifier
                 .fillMaxSize()
                 .zIndex(1f)
-                .graphicsLayer { alpha = scrimAlphaProvider() }
+                .let { base ->
+                    if (trailerOverlay != null) {
+                        base.graphicsLayer { alpha = scrimAlphaProvider() }
+                    } else {
+                        base.graphicsLayer()
+                    }
+                }
         )
 
         // LAYER 2 — CONTENT VIEWPORT (zIndex 2)
         val rowsContainerModifier = Modifier
             .fillMaxSize()
             .zIndex(2f)
-            .graphicsLayer {
-                alpha = rowsAlphaProvider()
-                translationY = rowsTranslationYProvider()
+            .let { base ->
+                if (trailerOverlay != null) {
+                    base.graphicsLayer {
+                        alpha = rowsAlphaProvider()
+                        translationY = rowsTranslationYProvider()
+                    }
+                } else {
+                    base
+                }
             }
             .let { base ->
                 if (onRowsPreviewKeyEvent != null) {
@@ -118,9 +137,15 @@ fun HomeBaseLayout(
             modifier = Modifier
                 .align(Alignment.CenterStart)
                 .zIndex(4f)
-                .graphicsLayer {
-                    alpha = sidebarAlphaProvider()
-                    translationX = sidebarTranslationXProvider()
+                .let { base ->
+                    if (trailerOverlay != null) {
+                        base.graphicsLayer {
+                            alpha = sidebarAlphaProvider()
+                            translationX = sidebarTranslationXProvider()
+                        }
+                    } else {
+                        base.graphicsLayer()
+                    }
                 }
         ) {
             Sidebar(

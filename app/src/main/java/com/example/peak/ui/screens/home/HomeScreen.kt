@@ -5,6 +5,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -12,13 +14,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
@@ -33,6 +36,7 @@ import com.example.peak.domain.model.FocusState
 import com.example.peak.domain.model.Movie
 import com.example.peak.ui.components.HomeBaseLayout
 import com.example.peak.ui.components.MovieRow
+import com.example.peak.ui.focus.TvCameraState
 import com.example.peak.ui.focus.rememberFocusMemoryManager
 import com.example.peak.ui.focus.rememberTvCameraState
 import com.example.peak.ui.focus.tvCameraWorld
@@ -41,12 +45,16 @@ import com.example.peak.ui.focus.onRowPositioned
 import com.example.peak.trailer.HeroTrailerPresentationSpec
 import com.example.peak.trailer.HeroTrailerStyle
 import com.example.peak.trailer.HomeHeroTrailerLayer
+import com.example.peak.trailer.TrailerPlaybackSource
 import com.example.peak.ui.components.sidebar.SidebarItemType
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 /**
  * HomeScreen.
@@ -71,32 +79,34 @@ fun HomeScreen(
     val focusManager = rememberFocusMemoryManager()
     val focusRegistry = com.example.peak.ui.focus.rememberMovieRowFocusManager()
     val contentFocusRequester = remember { FocusRequester() }
+    val firstCardFocusRequester = remember { FocusRequester() }
     val navFocusRequester = remember { FocusRequester() }
+    val rowListStates = remember { mutableMapOf<String, LazyListState>() }
 
     // TV CAMERA SYSTEM: Restored vertical slot responsibility
     val cameraState = rememberTvCameraState()
 
     // FOCUS RESTORATION LOGIC
     val lifecycleOwner = LocalLifecycleOwner.current
-    var isInitialFocusRequested by rememberSaveable { mutableStateOf(false) }
+    var hasAppliedInitialHomeFocus by rememberSaveable { mutableStateOf(false) }
+    var isRestoringFromBackStack by remember { mutableStateOf(hasAppliedInitialHomeFocus) }
     var restorationTarget by remember { mutableStateOf<FocusState?>(null) }
     var startupFocusTarget by remember { mutableStateOf<FocusState?>(null) }
     var hasUserMovedFocus by rememberSaveable { mutableStateOf(false) }
 
-    val heroTrailerState by viewModel.heroTrailerState.collectAsState()
-    val heroTrailerStyle by viewModel.heroTrailerStyle.collectAsState()
-    var isSidebarExpanded by remember { mutableStateOf(false) }
-    val isScrolling by remember(cameraState) { derivedStateOf { cameraState.isScrolling } }
     var isScreenResumed by remember(lifecycleOwner) {
         mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
     }
-    var settledMovieId by remember { mutableStateOf<String?>(null) }
-    var endedOrFailedMovieId by remember { mutableStateOf<String?>(null) }
-    var isTrailerVisible by remember { mutableStateOf(false) }
-    var interactionResetCounter by remember { mutableIntStateOf(0) }
+    val trailerPresentationState = remember {
+        HomeTrailerPresentationState(
+            initialResumed = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        )
+    }
 
     val currentRows by rememberUpdatedState(rows)
     val currentOnMovieClick by rememberUpdatedState(onMovieClick)
+    val verticalFocusScope = rememberCoroutineScope()
+    val verticalFocusJobRef = remember { arrayOfNulls<Job>(1) }
 
     val stableOnMovieFocused: (String, String, com.example.peak.domain.model.MediaType) -> Unit = remember(viewModel) {
         { rowId, movieId, mediaType ->
@@ -106,6 +116,7 @@ fun HomeScreen(
 
     val stableOnMovieSelected: (Movie) -> Unit = remember(viewModel) {
         { movie ->
+            hasUserMovedFocus = true
             viewModel.onMovieSelected(movie)
         }
     }
@@ -116,14 +127,51 @@ fun HomeScreen(
         }
     }
 
-    val stableOnVerticalMove: (String, Int) -> Unit = remember(viewModel) {
+    val stableOnVerticalMove: (String, Int) -> Unit = remember(
+        viewModel,
+        focusRegistry,
+        rowListStates,
+        verticalFocusScope
+    ) {
         { targetRowId, targetIndex ->
             hasUserMovedFocus = true
+            isRestoringFromBackStack = false
             viewModel.onUserNavigate()
             val targetRow = currentRows.find { it.id == targetRowId }
-            val targetMovie = targetRow?.movies?.getOrNull(targetIndex) ?: targetRow?.movies?.lastOrNull()
-            if (targetMovie != null) {
-                restorationTarget = FocusState(targetRowId, targetMovie.movieId, targetMovie.mediaType, targetMovie)
+            if (targetRow != null && targetRow.movies.isNotEmpty()) {
+                val resolvedIndex = targetIndex.coerceIn(0, targetRow.movies.lastIndex)
+                val targetListState = rowListStates[targetRowId]
+                val isAlreadyVisible = targetListState?.layoutInfo?.visibleItemsInfo
+                    ?.any { it.index == resolvedIndex } == true
+                val requester = focusRegistry.getCardRequester(targetRowId, resolvedIndex)
+                val focusedImmediately = if (isAlreadyVisible) {
+                    try {
+                        requester.requestFocus()
+                        true
+                    } catch (_: Exception) {
+                        false
+                    }
+                } else {
+                    false
+                }
+                verticalFocusJobRef[0]?.cancel()
+                if (!focusedImmediately) {
+                    verticalFocusJobRef[0] = verticalFocusScope.launch {
+                        if (targetListState != null && !isAlreadyVisible) {
+                            targetListState.scrollToItem(resolvedIndex, 0)
+                        }
+                        for (attempt in 0 until 4) {
+                            withFrameNanos { }
+                            val focused = try {
+                                requester.requestFocus()
+                                true
+                            } catch (_: Exception) {
+                                false
+                            }
+                            if (focused) break
+                        }
+                    }
+                }
             }
         }
     }
@@ -131,30 +179,32 @@ fun HomeScreen(
     val stableOnHorizontalNavigate: () -> Unit = remember(viewModel) {
         {
             hasUserMovedFocus = true
+            isRestoringFromBackStack = false
             viewModel.onUserNavigate()
         }
     }
+
+    val firstRow = rows.firstOrNull()
+    val firstRowId = firstRow?.id
+    val firstRowHasItems = firstRow != null && !firstRow.isPlaceholder && firstRow.movies.isNotEmpty()
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> {
                     isScreenResumed = true
-                    if (isInitialFocusRequested) {
+                    trailerPresentationState.isScreenResumed = true
+                    if (hasAppliedInitialHomeFocus) {
                         val currentFocus = focusStateFlow.value
                         if (currentFocus != null) {
                             restorationTarget = currentFocus
-                        }
-                    } else {
-                        isInitialFocusRequested = true
-                        if (rows.isNotEmpty()) {
-                            try { contentFocusRequester.requestFocus() } catch (_: Exception) {}
                         }
                     }
                 }
                 Lifecycle.Event.ON_PAUSE,
                 Lifecycle.Event.ON_STOP -> {
                     isScreenResumed = false
+                    trailerPresentationState.isScreenResumed = false
                 }
                 else -> Unit
             }
@@ -165,20 +215,40 @@ fun HomeScreen(
         }
     }
 
-    // Handle initial focus when rows are loaded asynchronously
-    LaunchedEffect(rows.isNotEmpty()) {
-        if (rows.isNotEmpty() && isInitialFocusRequested && !hasUserMovedFocus) {
-            try { contentFocusRequester.requestFocus() } catch (_: Exception) {}
+    // One-shot deterministic initial focus on Row 0, Card 0 when Home first loads
+    LaunchedEffect(isScreenResumed, firstRowId, firstRowHasItems, hasAppliedInitialHomeFocus) {
+        if (!isScreenResumed || hasAppliedInitialHomeFocus || !firstRowHasItems || firstRowId == null) {
+            return@LaunchedEffect
+        }
+
+        cameraState.snapToRow(0)
+        rowListStates[firstRowId]?.scrollToItem(0, 0)
+
+        var focused = false
+        for (attempt in 0 until 4) {
+            withFrameNanos { }
+            focused = try {
+                firstCardFocusRequester.requestFocus()
+                true
+            } catch (_: Exception) {
+                false
+            }
+            if (focused) break
+        }
+
+        if (focused) {
+            startupFocusTarget = null
+            hasAppliedInitialHomeFocus = true
         }
     }
 
-    // SYNC RESTORATION -> CAMERA SNAP
-    LaunchedEffect(restorationTarget, rows) {
-        restorationTarget?.let { target ->
-            val index = rows.indexOfFirst { it.id == target.rowId }
-            if (index != -1 && !hasUserMovedFocus) {
-                cameraState.snapToRow(index)
-            }
+    // SYNC RESTORATION -> CAMERA SNAP (startup follow or back-navigation restoration)
+    LaunchedEffect(restorationTarget, startupFocusTarget, rows) {
+        val target = restorationTarget ?: startupFocusTarget ?: return@LaunchedEffect
+        val index = rows.indexOfFirst { it.id == target.rowId }
+        if (index != -1 && (!hasUserMovedFocus || isRestoringFromBackStack)) {
+            cameraState.snapToRow(index)
+            isRestoringFromBackStack = false
         }
     }
 
@@ -188,10 +258,11 @@ fun HomeScreen(
     }
 
     // AUTO-FOLLOW FOCUS: If the user hasn't manually moved focus, follow the ViewModel's state.
-    // This ensures focus moves to 'Continue Watching' if it arrives after 'Trending' during startup.
+    // This ensures focus moves to Row 0 if a higher-priority row (e.g. Continue Watching or Trending)
+    // arrives after initial focus was already applied to a lower-priority row.
     LaunchedEffect(focusStateFlow) {
         focusStateFlow.collectLatest { focusState ->
-            if (!hasUserMovedFocus && focusState != null) {
+            if (hasAppliedInitialHomeFocus && !hasUserMovedFocus && focusState != null) {
                 startupFocusTarget = focusState
             }
         }
@@ -199,7 +270,12 @@ fun HomeScreen(
 
     LaunchedEffect(focusRowIndex) {
         if (focusRowIndex != -1) {
-            cameraState.scrollToRow(focusRowIndex)
+            if (isRestoringFromBackStack) {
+                cameraState.snapToRow(focusRowIndex)
+                isRestoringFromBackStack = false
+            } else {
+                cameraState.scrollToRow(focusRowIndex)
+            }
         }
     }
 
@@ -220,6 +296,270 @@ fun HomeScreen(
         { focusedMovieState.value }
     }
 
+    HomeTrailerController(
+        viewModel = viewModel,
+        focusedMovieState = focusedMovieState,
+        cameraState = cameraState,
+        navFocusRequester = navFocusRequester,
+        presentationState = trailerPresentationState
+    )
+
+    val stableTrailerLayer: @Composable BoxScope.() -> Unit = remember(trailerPresentationState) {
+        {
+            HomeHeroTrailerLayer(
+                source = trailerPresentationState.activeTrailerSource,
+                shouldPlay = trailerPresentationState.shouldPlayHeroTrailer,
+                framedTopRight = trailerPresentationState.framedTopRight,
+                onTrailerVisibleChanged = { trailerPresentationState.isTrailerVisible = it },
+                onSurfaceMountedChanged = { trailerPresentationState.isTrailerSurfaceMounted = it },
+                onTrailerEnded = { trailerPresentationState.notifyTrailerEndedOrFailed() },
+                onTrailerError = { trailerPresentationState.notifyTrailerEndedOrFailed() }
+            )
+        }
+    }
+    val showTrailerOverlay = trailerPresentationState.isTrailerOverlayActive
+    val isTrailerEnabled = trailerPresentationState.isTrailerEnabled
+
+    HomeBaseLayout(
+        selectedSidebarItem = SidebarItemType.HOME,
+        onSidebarItemSelected = onSidebarItemSelected,
+        focusedMovieProvider = focusedMovieProvider,
+        showLoadingOverlay = loading && rows.isEmpty(),
+        navFocusRequester = navFocusRequester,
+        contentFocusRequester = contentFocusRequester,
+        synopsisAlphaProvider = trailerPresentationState.readSynopsisAlpha,
+        compactSynopsis = true,
+        trailerOverlayZIndex = 0.5f,
+        onSidebarExpandedChange = trailerPresentationState.onSidebarExpandedChange,
+        backdropAlphaProvider = trailerPresentationState.readBackdropAlpha,
+        scrimAlphaProvider = trailerPresentationState.readScrimAlpha,
+        rowsAlphaProvider = trailerPresentationState.readRowsAlpha,
+        rowsTranslationYProvider = trailerPresentationState.readRowsTranslationY,
+        sidebarAlphaProvider = trailerPresentationState.readSidebarAlpha,
+        sidebarTranslationXProvider = trailerPresentationState.readSidebarTranslationX,
+        onRowsPreviewKeyEvent = if (isTrailerEnabled) trailerPresentationState.onRowsPreviewKeyEvent else null,
+        trailerOverlay = if (showTrailerOverlay) stableTrailerLayer else null
+    ) { modifier ->
+        val slotHeightPx = with(LocalDensity.current) { HomeConstants.HOME_ROW_SLOT_HEIGHT.toPx() }
+        val cameraTopRowIndex by remember(cameraState, slotHeightPx) {
+            derivedStateOf {
+                if (slotHeightPx > 0f) {
+                    ((-cameraState.offsetY) / slotHeightPx).toInt().coerceAtLeast(0)
+                } else {
+                    0
+                }
+            }
+        }
+        val activeRowIndex = if (focusRowIndex >= 0) focusRowIndex else 0
+        val minWindowRow = minOf(activeRowIndex, cameraTopRowIndex) - 1
+        val maxWindowRow = maxOf(activeRowIndex, cameraTopRowIndex) + 2
+        val pendingRestoreTarget = restorationTarget ?: startupFocusTarget
+        val rowSlotContentHeight = HomeConstants.HOME_ROW_SLOT_HEIGHT - HomeConstants.HOME_ROW_SPACING
+
+        // THE VIEWPORT
+        Box(
+            modifier = modifier
+                .padding(top = HomeConstants.HOME_HERO_BOTTOM_ANCHOR)
+                .width(LocalConfiguration.current.screenWidthDp.dp)
+                .height(HomeConstants.HOME_VIEWPORT_HEIGHT)
+                .clipToBounds()
+                .drawWithCache {
+                    val leftClipPx = HomeConstants.HOME_SIDEBAR_WIDTH.toPx()
+                    onDrawWithContent {
+                        clipRect(left = leftClipPx) {
+                            this@onDrawWithContent.drawContent()
+                        }
+                    }
+                }
+                .focusRequester(contentFocusRequester)
+                .focusProperties {
+                    left = navFocusRequester
+                }
+                .focusRestorer(fallback = firstCardFocusRequester)
+                .focusGroup()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .wrapContentHeight(unbounded = true, align = Alignment.Top)
+                    .tvCameraWorld(cameraState)
+            ) {
+                // CONTENT SLOTS
+                rows.forEachIndexed { index, row ->
+                    key(row.id) {
+                        val rowListState = rememberLazyListState()
+                        DisposableEffect(row.id, rowListState) {
+                            rowListStates[row.id] = rowListState
+                            onDispose {
+                                if (rowListStates[row.id] === rowListState) {
+                                    rowListStates.remove(row.id)
+                                }
+                            }
+                        }
+
+                        if (index > 0) {
+                            Spacer(modifier = Modifier.height(HomeConstants.HOME_ROW_SPACING))
+                        }
+
+                        val isRowInWindow = index in minWindowRow..maxWindowRow ||
+                            pendingRestoreTarget?.rowId == row.id
+                        val isRowNearViewport = abs(index - activeRowIndex) <= 1
+
+                        if (isRowInWindow) {
+                            MovieRow(
+                                row = row,
+                                focusStateFlow = focusStateFlow,
+                                onMovieFocused = stableOnMovieFocused,
+                                onMovieSelected = stableOnMovieSelected,
+                                onMovieClick = stableOnMovieClick,
+                                progressMap = if (row.id == "continue_watching") continueWatchingProgress else null,
+                                focusManager = focusManager,
+                                restorationMovieId = pendingRestoreTarget?.let {
+                                    if (it.rowId == row.id) it.movieId else null
+                                },
+                                restorationMediaType = pendingRestoreTarget?.let {
+                                    if (it.rowId == row.id) it.mediaType else null
+                                },
+                                onRestorationComplete = {
+                                    restorationTarget = null
+                                    startupFocusTarget = null
+                                },
+                                isNearViewport = isRowNearViewport,
+                                onVerticalMove = stableOnVerticalMove,
+                                onHorizontalNavigate = stableOnHorizontalNavigate,
+                                prevRowId = rows.getOrNull(index - 1)?.id,
+                                prevRowSize = rows.getOrNull(index - 1)?.movies?.size ?: 0,
+                                nextRowId = rows.getOrNull(index + 1)?.id,
+                                nextRowSize = rows.getOrNull(index + 1)?.movies?.size ?: 0,
+                                focusRegistry = focusRegistry,
+                                navFocusRequester = navFocusRequester,
+                                listState = rowListState,
+                                firstCardFocusRequester = if (index == 0) firstCardFocusRequester else null,
+                                modifier = Modifier.onRowPositioned(row.id, cameraState)
+                            )
+                        } else {
+                            Spacer(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(rowSlotContentHeight)
+                            )
+                        }
+                    }
+                }
+
+                if (!loading && rows.isEmpty()) {
+                    EmptyHomePlaceholder()
+                }
+
+                Spacer(modifier = Modifier.height(600.dp))
+            }
+        }
+    }
+}
+
+@Stable
+private class HomeTrailerPresentationState(initialResumed: Boolean) {
+    var isSidebarExpanded by mutableStateOf(false)
+    var isScreenResumed by mutableStateOf(initialResumed)
+    var interactionResetCounter by mutableIntStateOf(0)
+    var isTrailerEnabled by mutableStateOf(false)
+    var isTrailerOverlayActive by mutableStateOf(false)
+    var isTrailerVisible by mutableStateOf(false)
+    var isTrailerSurfaceMounted by mutableStateOf(false)
+    var activeTrailerSource by mutableStateOf<TrailerPlaybackSource?>(null)
+    var shouldPlayHeroTrailer by mutableStateOf(false)
+    var framedTopRight by mutableStateOf(false)
+    var onTrailerEndedOrFailedCallback: () -> Unit = {}
+
+    var backdropAlphaState: State<Float> by mutableStateOf(DEFAULT_ONE)
+    var scrimAlphaState: State<Float> by mutableStateOf(DEFAULT_ONE)
+    var rowsAlphaState: State<Float> by mutableStateOf(DEFAULT_ONE)
+    var rowsTranslationYPxState: State<Float> by mutableStateOf(DEFAULT_ZERO)
+    var synopsisAlphaState: State<Float> by mutableStateOf(DEFAULT_ONE)
+    var sidebarAlphaState: State<Float> by mutableStateOf(DEFAULT_ONE)
+    var sidebarTranslationXPxState: State<Float> by mutableStateOf(DEFAULT_ZERO)
+
+    val readBackdropAlpha: () -> Float = { backdropAlphaState.value }
+    val readScrimAlpha: () -> Float = { scrimAlphaState.value }
+    val readRowsAlpha: () -> Float = { rowsAlphaState.value }
+    val readRowsTranslationY: () -> Float = { rowsTranslationYPxState.value }
+    val readSynopsisAlpha: () -> Float = { synopsisAlphaState.value }
+    val readSidebarAlpha: () -> Float = { sidebarAlphaState.value }
+    val readSidebarTranslationX: () -> Float = { sidebarTranslationXPxState.value }
+    val onSidebarExpandedChange: (Boolean) -> Unit = { isSidebarExpanded = it }
+    val onRowsPreviewKeyEvent: (KeyEvent) -> Boolean = { keyEvent ->
+        if (isTrailerEnabled &&
+            keyEvent.type == KeyEventType.KeyDown &&
+            (keyEvent.key == Key.DirectionUp ||
+                keyEvent.key == Key.DirectionDown ||
+                keyEvent.key == Key.DirectionLeft ||
+                keyEvent.key == Key.DirectionRight)
+        ) {
+            interactionResetCounter++
+        }
+        false
+    }
+
+    fun notifyTrailerEndedOrFailed() {
+        onTrailerEndedOrFailedCallback()
+    }
+
+    fun resetToIdle() {
+        isTrailerEnabled = false
+        isTrailerOverlayActive = false
+        isTrailerVisible = false
+        isTrailerSurfaceMounted = false
+        activeTrailerSource = null
+        shouldPlayHeroTrailer = false
+        framedTopRight = false
+        backdropAlphaState = DEFAULT_ONE
+        scrimAlphaState = DEFAULT_ONE
+        rowsAlphaState = DEFAULT_ONE
+        rowsTranslationYPxState = DEFAULT_ZERO
+        synopsisAlphaState = DEFAULT_ONE
+        sidebarAlphaState = DEFAULT_ONE
+        sidebarTranslationXPxState = DEFAULT_ZERO
+    }
+
+    companion object {
+        private val DEFAULT_ONE: State<Float> = mutableFloatStateOf(1f)
+        private val DEFAULT_ZERO: State<Float> = mutableFloatStateOf(0f)
+    }
+}
+
+@Composable
+private fun HomeTrailerController(
+    viewModel: HomeViewModel,
+    focusedMovieState: State<Movie?>,
+    cameraState: TvCameraState,
+    navFocusRequester: FocusRequester,
+    presentationState: HomeTrailerPresentationState
+) {
+    val heroTrailerStyle by viewModel.heroTrailerStyle.collectAsState()
+    val isSidebarExpanded = presentationState.isSidebarExpanded
+
+    if (heroTrailerStyle == HeroTrailerStyle.OFF) {
+        LaunchedEffect(Unit) {
+            presentationState.resetToIdle()
+            viewModel.clearHeroTrailer()
+        }
+        BackHandler(enabled = !isSidebarExpanded) {
+            try {
+                navFocusRequester.requestFocus()
+            } catch (_: Exception) {
+            }
+        }
+        return
+    }
+
+    val heroTrailerState by viewModel.heroTrailerState.collectAsState()
+    val isScrolling by remember(cameraState) { derivedStateOf { cameraState.isScrolling } }
+    val isScreenResumed = presentationState.isScreenResumed
+    val interactionResetCounter = presentationState.interactionResetCounter
+
+    var settledMovieId by remember { mutableStateOf<String?>(null) }
+    var endedOrFailedMovieId by remember { mutableStateOf<String?>(null) }
+
     val focusedMovie = focusedMovieState.value
     val focusedMovieId = focusedMovie?.movieId
     val focusedMediaType = focusedMovie?.mediaType
@@ -235,7 +575,8 @@ fun HomeScreen(
     ) {
         settledMovieId = null
         endedOrFailedMovieId = null
-        if (heroTrailerStyle == HeroTrailerStyle.OFF || focusedMovie == null) {
+        if (focusedMovie == null) {
+            presentationState.isTrailerVisible = false
             viewModel.clearHeroTrailer()
             return@LaunchedEffect
         }
@@ -248,8 +589,7 @@ fun HomeScreen(
     }
 
     val shouldPlayHeroTrailer =
-        heroTrailerStyle != HeroTrailerStyle.OFF &&
-            isScreenResumed &&
+        isScreenResumed &&
             !isSidebarExpanded &&
             !isScrolling &&
             settledMovieId != null &&
@@ -257,13 +597,13 @@ fun HomeScreen(
             heroTrailerState.source != null &&
             endedOrFailedMovieId != settledMovieId
 
-    val effectiveTrailerVisible = isTrailerVisible && shouldPlayHeroTrailer
+    val effectiveTrailerVisible = presentationState.isTrailerVisible && shouldPlayHeroTrailer
     val isCinemaExpanded =
         heroTrailerStyle == HeroTrailerStyle.CINEMA_EXPAND && effectiveTrailerVisible
 
     BackHandler(enabled = isCinemaExpanded || !isSidebarExpanded) {
         settledMovieId = null
-        interactionResetCounter++
+        presentationState.interactionResetCounter++
         if (!isCinemaExpanded) {
             try {
                 navFocusRequester.requestFocus()
@@ -280,37 +620,37 @@ fun HomeScreen(
     }
 
     val density = LocalDensity.current
-    val backdropAlpha by animateFloatAsState(
+    val backdropAlphaState = animateFloatAsState(
         targetValue = targetPresentationSpec.backdropAlpha,
         animationSpec = tween(durationMillis = 380),
         label = "heroBackdropAlpha"
     )
-    val scrimAlpha by animateFloatAsState(
+    val scrimAlphaState = animateFloatAsState(
         targetValue = targetPresentationSpec.scrimAlpha,
         animationSpec = tween(durationMillis = 380),
         label = "heroScrimAlpha"
     )
-    val rowsAlpha by animateFloatAsState(
+    val rowsAlphaState = animateFloatAsState(
         targetValue = targetPresentationSpec.rowsAlpha,
         animationSpec = tween(durationMillis = 380),
         label = "heroRowsAlpha"
     )
-    val rowsTranslationYPx by animateFloatAsState(
+    val rowsTranslationYPxState = animateFloatAsState(
         targetValue = with(density) { targetPresentationSpec.rowsTranslationYDp.dp.toPx() },
         animationSpec = tween(durationMillis = 380),
         label = "heroRowsTranslationY"
     )
-    val synopsisAlpha by animateFloatAsState(
+    val synopsisAlphaState = animateFloatAsState(
         targetValue = targetPresentationSpec.synopsisAlpha,
         animationSpec = tween(durationMillis = 380),
         label = "heroSynopsisAlpha"
     )
-    val sidebarAlpha by animateFloatAsState(
+    val sidebarAlphaState = animateFloatAsState(
         targetValue = if (isSidebarExpanded) 1f else targetPresentationSpec.sidebarAlpha,
         animationSpec = tween(durationMillis = 380),
         label = "heroSidebarAlpha"
     )
-    val sidebarTranslationXPx by animateFloatAsState(
+    val sidebarTranslationXPxState = animateFloatAsState(
         targetValue = if (isSidebarExpanded) {
             0f
         } else {
@@ -320,114 +660,59 @@ fun HomeScreen(
         label = "heroSidebarTranslationX"
     )
 
-    HomeBaseLayout(
-        selectedSidebarItem = SidebarItemType.HOME,
-        onSidebarItemSelected = onSidebarItemSelected,
-        focusedMovieProvider = focusedMovieProvider,
-        showLoadingOverlay = loading && rows.isEmpty(),
-        navFocusRequester = navFocusRequester,
-        contentFocusRequester = contentFocusRequester,
-        synopsisAlphaProvider = { synopsisAlpha },
-        compactSynopsis = true,
-        trailerOverlayZIndex = 0.5f,
-        onSidebarExpandedChange = { isSidebarExpanded = it },
-        backdropAlphaProvider = { backdropAlpha },
-        scrimAlphaProvider = { scrimAlpha },
-        rowsAlphaProvider = { rowsAlpha },
-        rowsTranslationYProvider = { rowsTranslationYPx },
-        sidebarAlphaProvider = { sidebarAlpha },
-        sidebarTranslationXProvider = { sidebarTranslationXPx },
-        onRowsPreviewKeyEvent = { keyEvent ->
-            if (keyEvent.type == KeyEventType.KeyDown &&
-                (keyEvent.key == Key.DirectionUp ||
-                    keyEvent.key == Key.DirectionDown ||
-                    keyEvent.key == Key.DirectionLeft ||
-                    keyEvent.key == Key.DirectionRight)
-            ) {
-                interactionResetCounter++
-            }
-            false
-        },
-        trailerOverlay = {
-            HomeHeroTrailerLayer(
-                source = heroTrailerState.source,
-                shouldPlay = shouldPlayHeroTrailer,
-                framedTopRight = targetPresentationSpec.framedTopRight,
-                onTrailerVisibleChanged = { isTrailerVisible = it },
-                onTrailerEnded = { endedOrFailedMovieId = settledMovieId },
-                onTrailerError = { endedOrFailedMovieId = settledMovieId }
-            )
+    val hasActivePresentationOffset by remember {
+        derivedStateOf {
+            backdropAlphaState.value < 0.999f ||
+                scrimAlphaState.value < 0.999f ||
+                rowsAlphaState.value < 0.999f ||
+                abs(rowsTranslationYPxState.value) > 0.5f ||
+                synopsisAlphaState.value < 0.999f ||
+                sidebarAlphaState.value < 0.999f ||
+                abs(sidebarTranslationXPxState.value) > 0.5f
         }
-    ) { modifier ->
-        // THE VIEWPORT
-        Box(
-            modifier = modifier
-                .padding(top = HomeConstants.HOME_HERO_BOTTOM_ANCHOR)
-                .width(LocalConfiguration.current.screenWidthDp.dp)
-                .height(HomeConstants.HOME_VIEWPORT_HEIGHT)
-                .drawWithContent {
-                    clipRect(left = HomeConstants.HOME_SIDEBAR_WIDTH.toPx()) {
-                        this@drawWithContent.drawContent()
-                    }
-                }
-                .clipToBounds()
-                .focusRequester(contentFocusRequester)
-                .focusProperties {
-                    left = navFocusRequester
-                }
-                .focusRestorer()
-                .focusGroup()
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .wrapContentHeight(unbounded = true, align = Alignment.Top)
-                    .tvCameraWorld(cameraState)
-            ) {
-                // CONTENT SLOTS
-                rows.forEachIndexed { index, row ->
-                    key(row.id) {
-                        if (index > 0) {
-                            Spacer(modifier = Modifier.height(HomeConstants.HOME_ROW_SPACING))
-                        }
+    }
+    val isOverlayActive =
+        shouldPlayHeroTrailer || presentationState.isTrailerSurfaceMounted || hasActivePresentationOffset
 
-                        MovieRow(
-                            row = row,
-                            focusStateFlow = focusStateFlow,
-                            onMovieFocused = stableOnMovieFocused,
-                            onMovieSelected = stableOnMovieSelected,
-                            onMovieClick = stableOnMovieClick,
-                            progressMap = if (row.id == "continue_watching") continueWatchingProgress else null,
-                            focusManager = focusManager,
-                            restorationMovieId = (restorationTarget ?: startupFocusTarget)?.let { 
-                                if (it.rowId == row.id) it.movieId else null 
-                            },
-                            restorationMediaType = (restorationTarget ?: startupFocusTarget)?.let { 
-                                if (it.rowId == row.id) it.mediaType else null 
-                            },
-                            onRestorationComplete = { 
-                                restorationTarget = null 
-                                startupFocusTarget = null
-                            },
-                            onVerticalMove = stableOnVerticalMove,
-                            onHorizontalNavigate = stableOnHorizontalNavigate,
-                            prevRowId = rows.getOrNull(index - 1)?.id,
-                            prevRowSize = rows.getOrNull(index - 1)?.movies?.size ?: 0,
-                            nextRowId = rows.getOrNull(index + 1)?.id,
-                            nextRowSize = rows.getOrNull(index + 1)?.movies?.size ?: 0,
-                            focusRegistry = focusRegistry,
-                            navFocusRequester = navFocusRequester,
-                            modifier = Modifier.onRowPositioned(row.id, cameraState)
-                        )
-                    }
-                }
-
-                if (!loading && rows.isEmpty()) {
-                    EmptyHomePlaceholder()
-                }
-
-                Spacer(modifier = Modifier.height(600.dp))
-            }
+    SideEffect {
+        if (!presentationState.isTrailerEnabled) {
+            presentationState.isTrailerEnabled = true
+        }
+        if (presentationState.activeTrailerSource != heroTrailerState.source) {
+            presentationState.activeTrailerSource = heroTrailerState.source
+        }
+        if (presentationState.shouldPlayHeroTrailer != shouldPlayHeroTrailer) {
+            presentationState.shouldPlayHeroTrailer = shouldPlayHeroTrailer
+        }
+        if (presentationState.framedTopRight != targetPresentationSpec.framedTopRight) {
+            presentationState.framedTopRight = targetPresentationSpec.framedTopRight
+        }
+        if (presentationState.isTrailerOverlayActive != isOverlayActive) {
+            presentationState.isTrailerOverlayActive = isOverlayActive
+        }
+        presentationState.onTrailerEndedOrFailedCallback = {
+            endedOrFailedMovieId = settledMovieId
+        }
+        if (presentationState.backdropAlphaState !== backdropAlphaState) {
+            presentationState.backdropAlphaState = backdropAlphaState
+        }
+        if (presentationState.scrimAlphaState !== scrimAlphaState) {
+            presentationState.scrimAlphaState = scrimAlphaState
+        }
+        if (presentationState.rowsAlphaState !== rowsAlphaState) {
+            presentationState.rowsAlphaState = rowsAlphaState
+        }
+        if (presentationState.rowsTranslationYPxState !== rowsTranslationYPxState) {
+            presentationState.rowsTranslationYPxState = rowsTranslationYPxState
+        }
+        if (presentationState.synopsisAlphaState !== synopsisAlphaState) {
+            presentationState.synopsisAlphaState = synopsisAlphaState
+        }
+        if (presentationState.sidebarAlphaState !== sidebarAlphaState) {
+            presentationState.sidebarAlphaState = sidebarAlphaState
+        }
+        if (presentationState.sidebarTranslationXPxState !== sidebarTranslationXPxState) {
+            presentationState.sidebarTranslationXPxState = sidebarTranslationXPxState
         }
     }
 }

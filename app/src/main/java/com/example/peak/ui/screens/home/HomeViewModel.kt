@@ -48,7 +48,7 @@ class HomeViewModel(
 ) : ViewModel() {
 
     companion object {
-        private const val HERO_TRAILER_DEBOUNCE_MS = 350L
+        private const val HERO_TRAILER_DEBOUNCE_MS = 1800L
         private const val HERO_TRAILER_STARTUP_GRACE_MS = 1500L
     }
 
@@ -102,13 +102,14 @@ class HomeViewModel(
         repository.enrichedMediaFlow
             .onEach { enrichedMovie ->
                 addEnrichedPreview(enrichedMovie)
-                if (!enrichedMovie.titleLogoUrl.isNullOrBlank()) {
+                if (!enrichedMovie.titleLogoUrl.isNullOrBlank() || !enrichedMovie.studioLogoUrl.isNullOrBlank()) {
                     com.example.peak.ui.image.ImageWarmingManager.warmLogo(
                         appContext,
                         imageLoader,
                         enrichedMovie.mediaType,
                         enrichedMovie.movieId,
-                        enrichedMovie.titleLogoUrl
+                        enrichedMovie.titleLogoUrl,
+                        enrichedMovie.studioLogoUrl
                     )
                 }
             }

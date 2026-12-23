@@ -1,6 +1,5 @@
 package com.example.peak.ui.components
 
-import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -8,7 +7,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import coil.compose.AsyncImage
@@ -58,18 +56,6 @@ fun CinematicBackground(
         }
     }
 
-    // Scale Animation (Slow zoom effect - deferred to graphicsLayer draw phase)
-    val infiniteTransition = rememberInfiniteTransition(label = "CinematicZoom")
-    val scaleState = infiniteTransition.animateFloat(
-        initialValue = 1.0f,
-        targetValue = 1.06f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 22000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "BackgroundScale"
-    )
-
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -92,13 +78,7 @@ fun CinematicBackground(
                 },
                 imageLoader = imageLoader,
                 contentDescription = null,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        val scale = scaleState.value
-                        scaleX = scale
-                        scaleY = scale
-                    },
+                modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop
             )
         } else {
@@ -142,13 +122,7 @@ fun CinematicBackground(
                         pendingBackdrop = null
                     }
                 },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        val scale = scaleState.value
-                        scaleX = scale
-                        scaleY = scale
-                    },
+                modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop
             )
         }

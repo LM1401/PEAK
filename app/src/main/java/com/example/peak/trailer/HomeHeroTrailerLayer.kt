@@ -11,11 +11,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -36,7 +38,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.example.peak.PeakDependencyProvider
 import com.example.peak.R
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 private val HeroCanvasColor = Color(0xFF040B16)
 
@@ -48,6 +50,7 @@ fun HomeHeroTrailerLayer(
     modifier: Modifier = Modifier,
     framedTopRight: Boolean = false,
     onTrailerVisibleChanged: (Boolean) -> Unit = {},
+    onSurfaceMountedChanged: (Boolean) -> Unit = {},
     onTrailerEnded: () -> Unit = {},
     onTrailerError: () -> Unit = {}
 ) {
@@ -56,6 +59,7 @@ fun HomeHeroTrailerLayer(
     val trailerPlayerPool = remember(context) { PeakDependencyProvider.getTrailerPlayerPool(context) }
 
     val currentOnTrailerVisibleChanged by rememberUpdatedState(onTrailerVisibleChanged)
+    val currentOnSurfaceMountedChanged by rememberUpdatedState(onSurfaceMountedChanged)
     val currentOnTrailerEnded by rememberUpdatedState(onTrailerEnded)
     val currentOnTrailerError by rememberUpdatedState(onTrailerError)
 
@@ -74,11 +78,20 @@ fun HomeHeroTrailerLayer(
         currentOnTrailerVisibleChanged(isTrailerVisible)
     }
 
-    val trailerAlpha by animateFloatAsState(
+    val trailerAlphaState = animateFloatAsState(
         targetValue = if (isTrailerVisible) 1f else 0f,
-        animationSpec = tween(durationMillis = 400),
+        animationSpec = tween(durationMillis = if (isTrailerVisible) 400 else 180),
         label = "heroTrailerAlpha"
     )
+    val isTrailerFadingOrVisible by remember(trailerAlphaState) {
+        derivedStateOf { trailerAlphaState.value > 0.001f }
+    }
+    // Keep AndroidView mounted until teardown detaches TextureView and stops ExoPlayer cleanly
+    val shouldMountPlayerSurface = effectiveShouldPlay || isTrailerFadingOrVisible || activePlayer != null
+
+    LaunchedEffect(shouldMountPlayerSurface) {
+        currentOnSurfaceMountedChanged(shouldMountPlayerSurface)
+    }
 
     DisposableEffect(lifecycleOwner, trailerPlayerPool) {
         val observer = LifecycleEventObserver { _, event ->
@@ -90,6 +103,7 @@ fun HomeHeroTrailerLayer(
                 Lifecycle.Event.ON_STOP -> {
                     isResumed = false
                     firstFrameRendered = false
+                    playerViewRef.value?.player = null
                     trailerPlayerPool.stopAndClear()
                     activePlayer = null
                 }
@@ -145,8 +159,11 @@ fun HomeHeroTrailerLayer(
             firstFrameRendered = false
             val player = activePlayer
             if (player != null) {
+                // Pause decoding immediately while fade-out finishes; never call MediaCodec.stop()
+                // while TextureView is still attached and compositing.
                 player.playWhenReady = false
-                delay(150L)
+                snapshotFlow { trailerAlphaState.value <= 0.001f }.first { it }
+                playerViewRef.value?.player = null
                 trailerPlayerPool.stopAndClear()
                 activePlayer = null
             }
@@ -157,11 +174,14 @@ fun HomeHeroTrailerLayer(
         onDispose {
             firstFrameRendered = false
             currentOnTrailerVisibleChanged(false)
+            currentOnSurfaceMountedChanged(false)
             playerViewRef.value?.player = null
-            activePlayer = null
             trailerPlayerPool.stopAndClear()
+            activePlayer = null
         }
     }
+
+    if (!shouldMountPlayerSurface) return
 
     val frameModifier = if (framedTopRight) {
         Modifier
@@ -172,10 +192,12 @@ fun HomeHeroTrailerLayer(
         Modifier.fillMaxSize()
     }
 
+    val attachedPlayer = if (effectiveShouldPlay || isTrailerFadingOrVisible) activePlayer else null
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .graphicsLayer { alpha = trailerAlpha },
+            .graphicsLayer { alpha = trailerAlphaState.value },
         contentAlignment = Alignment.TopEnd
     ) {
         Box(modifier = frameModifier) {
@@ -186,14 +208,14 @@ fun HomeHeroTrailerLayer(
                         isFocusableInTouchMode = false
                         resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                         keepScreenOn = false
-                        player = activePlayer
+                        player = attachedPlayer
                         playerViewRef.value = this
                     }
                 },
                 update = { view ->
                     playerViewRef.value = view
-                    if (view.player !== activePlayer) {
-                        view.player = activePlayer
+                    if (view.player !== attachedPlayer) {
+                        view.player = attachedPlayer
                     }
                     view.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                     view.keepScreenOn = effectiveShouldPlay

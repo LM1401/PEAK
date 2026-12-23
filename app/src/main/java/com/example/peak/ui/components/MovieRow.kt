@@ -5,6 +5,7 @@ import androidx.compose.animation.core.*
 import androidx.tv.material3.Surface
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -15,9 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.IntrinsicMeasurable
@@ -130,18 +129,13 @@ fun MovieRow(
     nextRowId: String? = null,
     nextRowSize: Int = 0,
     focusRegistry: com.example.peak.ui.focus.MovieRowFocusManager? = null,
-    navFocusRequester: FocusRequester? = null
+    navFocusRequester: FocusRequester? = null,
+    listState: LazyListState = rememberLazyListState(),
+    firstCardFocusRequester: FocusRequester? = null
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
-    val listState = rememberLazyListState()
     val imageLoader = remember { PeakImageLoader.getInstance(context) }
-
-    val rowClipStartPx = remember(density) {
-        with(density) {
-            (HomeConstants.HOME_CONTENT_START_PADDING - 16.dp).toPx()
-        }
-    }
 
     val isFocused by remember(row.id, focusStateFlow) {
         focusStateFlow.map { state -> state?.rowId == row.id }.distinctUntilChanged()
@@ -156,24 +150,44 @@ fun MovieRow(
     }
 
     // PRECISION RESTORATION: Explicitly targets the card FocusRequester after materialization
-    LaunchedEffect(restorationMovieId, restorationMediaType) {
+    LaunchedEffect(restorationMovieId, restorationMediaType, row.movies.size) {
         if (restorationMovieId != null && restorationMediaType != null) {
             val index = row.movies.indexOfFirst {
                 it.movieId == restorationMovieId && it.mediaType == restorationMediaType
             }
             if (index != -1) {
-                // 1. Force materialization
-                listState.scrollToItem(index, 0)
+                val isAlreadyVisible = listState.layoutInfo.visibleItemsInfo.any { it.index == index }
+                if (!isAlreadyVisible) {
+                    // 1. Force materialization only when offscreen
+                    listState.scrollToItem(index, 0)
+                }
 
-                // 2. Wait for composition to stabilize
+                // 2. Focus immediately if already materialized, else retry over up to 4 frames
                 val requester = getRequester(index, row.movies[index])
-                // We can't easily check 'contains' on the registry, but we can wait for a frame
-                kotlinx.coroutines.delay(16)
+                var focused = if (isAlreadyVisible) {
+                    try {
+                        requester.requestFocus()
+                        true
+                    } catch (_: Exception) {
+                        false
+                    }
+                } else {
+                    false
+                }
+                if (!focused) {
+                    for (attempt in 0 until 4) {
+                        withFrameNanos { }
+                        focused = try {
+                            requester.requestFocus()
+                            true
+                        } catch (_: Exception) {
+                            false
+                        }
+                        if (focused) break
+                    }
+                }
 
-                // 3. Precision Focus
-                requester.requestFocus()
-
-                // 4. Signal completion to clear restoration state
+                // 3. Signal completion to clear restoration state
                 onRestorationComplete()
             }
         }
@@ -221,24 +235,34 @@ fun MovieRow(
                     .map { state -> state?.takeIf { it.rowId == row.id } }
                     .distinctUntilChanged()
             ) { movies, rowFocusState ->
-                resolveFocusedMovie(
+                val resolved = resolveFocusedMovie(
                     rowMovies = movies,
                     focusedMovieId = rowFocusState?.movieId,
                     focusedMediaType = rowFocusState?.mediaType,
                     focusedStateMovie = rowFocusState?.movie
-                ).toFocusedLogoWarmTarget()
+                )
+                resolved.toFocusedLogoWarmTarget() to resolved?.studioLogoUrl?.takeIf { it.isNotBlank() }
             }
             .distinctUntilChanged()
-            .collectLatest { target ->
-                target?.let {
+            .collectLatest { (target, studioLogoUrl) ->
+                if (target != null || studioLogoUrl != null) {
                     delay(120L)
-                    ImageWarmingManager.warmLogo(
-                        context = context,
-                        imageLoader = imageLoader,
-                        mediaType = it.mediaType,
-                        mediaId = it.mediaId,
-                        logoUrl = it.logoUrl
-                    )
+                    if (target != null) {
+                        ImageWarmingManager.warmLogo(
+                            context = context,
+                            imageLoader = imageLoader,
+                            mediaType = target.mediaType,
+                            mediaId = target.mediaId,
+                            logoUrl = target.logoUrl,
+                            studioLogoUrl = studioLogoUrl
+                        )
+                    } else {
+                        ImageWarmingManager.warmStudioLogo(
+                            context = context,
+                            imageLoader = imageLoader,
+                            studioLogoUrl = studioLogoUrl
+                        )
+                    }
                 }
             }
     }
@@ -320,6 +344,7 @@ fun MovieRow(
         modifier = modifier
             .fillMaxWidth()
             .height(HomeConstants.HOME_ROW_SLOT_HEIGHT - HomeConstants.HOME_ROW_SPACING)
+            .graphicsLayer()
             .padding(top = if (isFocused) 54.dp else 4.dp)
             .onFocusChanged { focusState ->
                 if (focusState.hasFocus && !isRowFocusedInternal) {
@@ -328,7 +353,10 @@ fun MovieRow(
                     if (lastId != null) {
                         val index = row.movies.indexOfFirst { it.movieId == lastId }
                         if (index != -1) {
-                            getRequester(index, row.movies[index]).requestFocus()
+                            try {
+                                getRequester(index, row.movies[index]).requestFocus()
+                            } catch (_: Exception) {
+                            }
                         }
                     }
                 }
@@ -343,7 +371,7 @@ fun MovieRow(
             modifier = Modifier.padding(start = HomeConstants.HOME_CONTENT_START_PADDING)
         )
 
-        val sharedShimmerOffset = if (row.isPlaceholder) rememberShimmerOffsetState() else null
+        val sharedShimmerOffset = if (row.isPlaceholder && isNearViewport) rememberShimmerOffsetState() else null
         val onCardFocus = remember(row.id, onMovieFocused) {
             { m: Movie? ->
                 if (m != null) {
@@ -358,12 +386,7 @@ fun MovieRow(
                 state = listState,
                 modifier = Modifier
                     .wrapContentHeight()
-                    .fillMaxWidth()
-                    .drawWithContent {
-                        clipRect(left = rowClipStartPx) {
-                            this@drawWithContent.drawContent()
-                        }
-                    },
+                    .fillMaxWidth(),
                 contentPadding = PaddingValues(
                     start = HomeConstants.HOME_CONTENT_START_PADDING,
                     end = 120.dp,
@@ -375,7 +398,10 @@ fun MovieRow(
                 if (row.isPlaceholder) {
                     // SKELETON SLOT: Stable keys to maintain focus during loading state
                     items(10, key = { index -> "${row.id}_skeleton_slot_$index" }) {
-                        SkeletonMovieCard(shimmerOffsetState = sharedShimmerOffset)
+                        SkeletonMovieCard(
+                            shimmerOffsetState = sharedShimmerOffset,
+                            shimmerEnabled = isNearViewport
+                        )
                     }
                 } else {
                     // CONTENT SLOT: Stable Data ID keys to ensure focus survives recomposition and metadata updates
@@ -393,6 +419,7 @@ fun MovieRow(
                             index = index,
                             progress = progressMap?.get(movie.stableKey),
                             focusRequester = focusRequester,
+                            extraFocusRequester = if (index == 0) firstCardFocusRequester else null,
                             prevFocusRequester = prevFocusRequester,
                             onFocus = onCardFocus,
                             onMovieSelected = onMovieSelected,
@@ -403,7 +430,8 @@ fun MovieRow(
                             prevRowSize = prevRowSize,
                             nextRowId = nextRowId,
                             nextRowSize = nextRowSize,
-                            navFocusRequester = navFocusRequester
+                            navFocusRequester = navFocusRequester,
+                            shimmerEnabled = isNearViewport
                         )
                     }
                 }
@@ -422,6 +450,7 @@ private fun StableMovieCardWrapper(
     index: Int,
     progress: Float?,
     focusRequester: FocusRequester,
+    extraFocusRequester: FocusRequester? = null,
     prevFocusRequester: FocusRequester? = null,
     onFocus: (Movie?) -> Unit,
     onMovieSelected: (Movie) -> Unit,
@@ -432,7 +461,8 @@ private fun StableMovieCardWrapper(
     prevRowSize: Int = 0,
     nextRowId: String? = null,
     nextRowSize: Int = 0,
-    navFocusRequester: FocusRequester? = null
+    navFocusRequester: FocusRequester? = null,
+    shimmerEnabled: Boolean = true
 ) {
     // FIX: Local focus is the single source of truth for visual expansion
     var isLocalFocused by remember { mutableStateOf(false) }
@@ -442,6 +472,10 @@ private fun StableMovieCardWrapper(
         animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
         label = "card_width"
     )
+    // Gate shadowElevation to 0.dp until the card is focused and completely settled at 320.dp
+    val isWidthSettled by remember {
+        derivedStateOf { isLocalFocused && cardWidthState.value >= 319.95.dp }
+    }
     val rememberedOnClick = remember(onMovieSelected, onMovieClick) {
         { clickedMovie: Movie ->
             onMovieSelected(clickedMovie)
@@ -485,21 +519,31 @@ private fun StableMovieCardWrapper(
             }
             .zIndex(if (isLocalFocused) 10f else 1f)
     ) {
+        val cardModifier = Modifier
+            .fillMaxWidth()
+            .height(200.dp)
+            .focusRequester(focusRequester)
+            .let { base ->
+                if (extraFocusRequester != null) {
+                    base.focusRequester(extraFocusRequester)
+                } else {
+                    base
+                }
+            }
+            .focusProperties {
+                // HORIZONTAL DETERMINISM
+                left = if (index == 0) {
+                    navFocusRequester ?: left
+                } else {
+                    prevFocusRequester ?: left
+                }
+            }
         MovieCard(
             movie = movie,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(200.dp)
-                .focusRequester(focusRequester)
-                .focusProperties {
-                    // HORIZONTAL DETERMINISM
-                    left = if (index == 0) {
-                        navFocusRequester ?: left
-                    } else {
-                        prevFocusRequester ?: left
-                    }
-                },
+            modifier = cardModifier,
             progress = progress,
+            glowEnabled = isWidthSettled,
+            shimmerEnabled = shimmerEnabled,
             onFocus = onFocus,
             onClick = rememberedOnClick
         )

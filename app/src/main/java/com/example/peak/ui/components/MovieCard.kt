@@ -18,25 +18,22 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.invalidateDraw
@@ -52,6 +49,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
@@ -65,6 +63,7 @@ import com.example.peak.domain.model.Movie
 import com.example.peak.ui.components.sidebar.BookmarkIcon
 import com.example.peak.ui.image.PeakImageLoader
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 private val CARD_SHAPE = RoundedCornerShape(12.dp)
 private val DETAIL_CARD_SHAPE = RoundedCornerShape(8.dp)
@@ -88,7 +87,9 @@ fun MovieCard(
     onFocus: (Movie?) -> Unit,
     onClick: (Movie) -> Unit,
     modifier: Modifier = Modifier,
-    progress: Float? = null
+    progress: Float? = null,
+    glowEnabled: Boolean = true,
+    shimmerEnabled: Boolean = true
 ) {
     val context = LocalContext.current
     val imageLoader = remember { PeakImageLoader.getInstance(context) }
@@ -97,12 +98,17 @@ fun MovieCard(
     val interactionSource = remember { MutableInteractionSource() }
     val isLocalFocused by interactionSource.collectIsFocusedAsState()
 
-    // GPU-ACCELERATED SCALE: Subtle pop-out effect (read in graphicsLayer draw phase)
+    // GPU-ACCELERATED SCALE: Subtle pop-out effect (read in PeakFocusCard's single graphicsLayer)
     val scaleState = animateFloatAsState(
         targetValue = if (isLocalFocused) 1.02f else 1f,
         animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
         label = "movie_card_scale"
     )
+    val isShadowActive by remember(glowEnabled) {
+        derivedStateOf {
+            glowEnabled && isLocalFocused && abs(scaleState.value - 1.02f) < 0.0005f
+        }
+    }
 
     PeakFocusCard(
         onClick = { onClick(movie) },
@@ -110,20 +116,15 @@ fun MovieCard(
         containerColor = CARD_CONTAINER_COLOR,
         focusedBorderStroke = FOCUSED_BORDER_STROKE,
         focusedGlowColor = FOCUSED_GLOW_COLOR,
-        focusedGlowElevation = 20.dp,
+        focusedGlowElevation = if (isShadowActive) 20.dp else 0.dp,
+        glowEnabled = isShadowActive,
+        scaleProvider = { scaleState.value },
         interactionSource = interactionSource,
         modifier = modifier
             .onFocusChanged { state ->
                 if (state.isFocused) {
                     onFocus(movie)
                 }
-            }
-            .graphicsLayer {
-                val scale = scaleState.value
-                scaleX = scale
-                scaleY = scale
-                transformOrigin = TransformOrigin.Center
-                clip = false
             }
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -136,10 +137,8 @@ fun MovieCard(
                 // Visual fallback for missing, invalid or failed image requests
                 CardFallbackContent(movie = movie)
             } else {
-                Box(modifier = Modifier.fillMaxSize().background(Color(0xFF1A1A1A))) {
-                    if (!isPosterLoaded) {
-                        ShimmerBox()
-                    }
+                if (!isPosterLoaded && shimmerEnabled) {
+                    ShimmerBox()
                 }
 
                 val posterRequest = remember<ImageRequest>(
@@ -248,6 +247,11 @@ fun DetailMovieCard(
         targetValue = if (isLocalFocused) 1.04f else 1f,
         label = "detail_card_scale"
     )
+    val isShadowActive by remember {
+        derivedStateOf {
+            isLocalFocused && abs(scaleState.value - 1.04f) < 0.0005f
+        }
+    }
     val focusedBorderStroke = remember(focusedBorderColor) {
         BorderStroke(2.dp, focusedBorderColor)
     }
@@ -269,32 +273,26 @@ fun DetailMovieCard(
         containerColor = CARD_CONTAINER_COLOR,
         focusedBorderStroke = focusedBorderStroke,
         focusedGlowColor = focusedBorderColor.copy(alpha = 0.3f),
-        focusedGlowElevation = 8.dp,
+        focusedGlowElevation = if (isShadowActive) 8.dp else 0.dp,
+        glowEnabled = isShadowActive,
+        scaleProvider = { scaleState.value },
         interactionSource = interactionSource,
         modifier = modifier
             .width(120.dp)
             .height(168.dp)
+            .zIndex(if (isLocalFocused) 1f else 0f)
             .onFocusChanged { state ->
                 if (state.isFocused) {
                     onMovieFocused(movie)
                 }
-            }
-            .graphicsLayer {
-                val scale = scaleState.value
-                scaleX = scale
-                scaleY = scale
-                transformOrigin = TransformOrigin.Center
-                clip = false
             }
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             if (movie.imageUrl.isBlank() || isImageError) {
                 CardFallbackContent(movie = movie)
             } else {
-                Box(modifier = Modifier.fillMaxSize().background(CARD_CONTAINER_COLOR)) {
-                    if (!isPosterLoaded) {
-                        ShimmerBox()
-                    }
+                if (!isPosterLoaded) {
+                    ShimmerBox()
                 }
 
                 AsyncImage(
@@ -366,7 +364,8 @@ private fun CardFallbackContent(movie: Movie) {
  */
 @Composable
 fun SkeletonMovieCard(
-    shimmerOffsetState: State<Float>? = null
+    shimmerOffsetState: State<Float>? = null,
+    shimmerEnabled: Boolean = true
 ) {
     Surface(
         onClick = { /* Do nothing while loading */ },
@@ -380,14 +379,17 @@ fun SkeletonMovieCard(
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f)
     ) {
-        ShimmerBox(shimmerOffsetState = shimmerOffsetState)
+        ShimmerBox(
+            shimmerOffsetState = shimmerOffsetState,
+            enabled = shimmerEnabled
+        )
     }
 }
 
 /**
  * PEAK-scoped focusable card container replacing tv-material3 Card.
- * Defers z-index animation reads to layout placement and draws glow/border via DrawModifierNodes
- * with cached outlines, avoiding per-frame z-index recompositions on focus changes.
+ * Collapses scale, clipping, and hardware elevation shadow into a single RenderNode
+ * and draws the focus border via DrawModifierNode with cached outlines.
  */
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -399,18 +401,17 @@ private fun PeakFocusCard(
     focusedGlowColor: Color,
     focusedGlowElevation: Dp,
     modifier: Modifier = Modifier,
+    glowEnabled: Boolean = true,
+    scaleProvider: () -> Float = { 1f },
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     content: @Composable BoxScope.() -> Unit
 ) {
     val focused by interactionSource.collectIsFocusedAsState()
     val pressed by interactionSource.collectIsPressedAsState()
-    val zIndexState = animateFloatAsState(
-        targetValue = if (focused) 0.5f else 0f,
-        label = "peak_card_z_index"
-    )
-    val glowBlurRadiusPx = with(LocalDensity.current) { focusedGlowElevation.toPx() }
+    val activeElevationDp = if (glowEnabled && focused && !pressed) focusedGlowElevation else 0.dp
+    val glowElevationPx = with(LocalDensity.current) { activeElevationDp.toPx() }
+    val currentGlowElevationPx by rememberUpdatedState(glowElevationPx)
     val showBorder = focused || pressed
-    val showGlow = focused && !pressed && glowBlurRadiusPx > 0f
     val coroutineScope = rememberCoroutineScope()
     val pressInteraction = remember { PressInteraction.Press(Offset.Zero) }
 
@@ -448,33 +449,25 @@ private fun PeakFocusCard(
                     }
                     onLongClick { false }
                 }
-                .layout { measurable, constraints ->
-                    val placeable = measurable.measure(constraints)
-                    layout(placeable.width, placeable.height) {
-                        placeable.place(0, 0, zIndex = zIndexState.value)
+                .graphicsLayer {
+                    val scale = scaleProvider()
+                    scaleX = scale
+                    scaleY = scale
+                    transformOrigin = TransformOrigin.Center
+                    this.shape = shape
+                    this.clip = true
+                    val elevationPx = currentGlowElevationPx
+                    this.shadowElevation = elevationPx
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && elevationPx > 0f) {
+                        this.ambientShadowColor = focusedGlowColor
+                        this.spotShadowColor = focusedGlowColor
                     }
                 }
-                .then(
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                        CardGlowElement(shape, glowBlurRadiusPx, focusedGlowColor, showGlow)
-                    } else {
-                        Modifier
-                    }
-                )
-                .then(CardBorderElement(shape, focusedBorderStroke, showBorder))
-                .background(containerColor, shape)
-                .graphicsLayer {
-                    this.shape = shape
-                    clip = true
-                },
-            propagateMinConstraints = true
-        ) {
-            Box(
-                modifier = Modifier.graphicsLayer { alpha = 1f },
-                propagateMinConstraints = true,
-                content = content
-            )
-        }
+                .background(containerColor)
+                .then(CardBorderElement(shape, focusedBorderStroke, showBorder)),
+            propagateMinConstraints = true,
+            content = content
+        )
     }
 }
 
@@ -497,79 +490,6 @@ private class OutlineCache {
         this.layoutDirection = layoutDirection
         this.density = density
         return shape.createOutline(size, layoutDirection, density).also { outline = it }
-    }
-}
-
-private data class CardGlowElement(
-    val shape: Shape,
-    val glowBlurRadiusPx: Float,
-    val color: Color,
-    val enabled: Boolean
-) : ModifierNodeElement<CardGlowNode>() {
-    override fun create() = CardGlowNode(shape, glowBlurRadiusPx, color, enabled)
-
-    override fun update(node: CardGlowNode) {
-        node.update(shape, glowBlurRadiusPx, color, enabled)
-    }
-}
-
-private class CardGlowNode(
-    private var shape: Shape,
-    private var glowBlurRadiusPx: Float,
-    private var color: Color,
-    private var enabled: Boolean
-) : DrawModifierNode, Modifier.Node() {
-    private val paint = Paint()
-    private val outlineCache = OutlineCache()
-
-    init {
-        applyShadowLayer()
-    }
-
-    fun update(shape: Shape, glowBlurRadiusPx: Float, color: Color, enabled: Boolean) {
-        val changed = this.shape != shape ||
-            this.glowBlurRadiusPx != glowBlurRadiusPx ||
-            this.color != color ||
-            this.enabled != enabled
-        this.shape = shape
-        this.glowBlurRadiusPx = glowBlurRadiusPx
-        this.color = color
-        this.enabled = enabled
-        if (changed) {
-            applyShadowLayer()
-            invalidateDraw()
-        }
-    }
-
-    private fun applyShadowLayer() {
-        val frameworkPaint = paint.asFrameworkPaint()
-        if (enabled && glowBlurRadiusPx > 0f) {
-            frameworkPaint.color = color.copy(alpha = 0f).toArgb()
-            frameworkPaint.setShadowLayer(glowBlurRadiusPx, 0f, 0f, color.toArgb())
-        } else {
-            frameworkPaint.clearShadowLayer()
-        }
-    }
-
-    override fun ContentDrawScope.draw() {
-        if (enabled && glowBlurRadiusPx > 0f) {
-            drawIntoCanvas { canvas ->
-                when (val outline = outlineCache.get(shape, size, layoutDirection, this)) {
-                    is Outline.Rectangle -> canvas.drawRect(outline.rect, paint)
-                    is Outline.Rounded -> canvas.drawRoundRect(
-                        left = 0f,
-                        top = 0f,
-                        right = size.width,
-                        bottom = size.height,
-                        radiusX = outline.roundRect.topLeftCornerRadius.x,
-                        radiusY = outline.roundRect.topLeftCornerRadius.y,
-                        paint = paint
-                    )
-                    is Outline.Generic -> canvas.drawPath(outline.path, paint)
-                }
-            }
-        }
-        drawContent()
     }
 }
 
@@ -609,13 +529,37 @@ private class CardBorderNode(
         drawContent()
         if (!enabled) return
         val strokeWidthPx = borderStroke.width.toPx()
+        val halfStroke = strokeWidthPx * 0.5f
+        val insetWidth = (size.width - strokeWidthPx).coerceAtLeast(0f)
+        val insetHeight = (size.height - strokeWidthPx).coerceAtLeast(0f)
+        if (insetWidth <= 0f || insetHeight <= 0f) return
         val outlineStroke = stroke?.takeIf { it.width == strokeWidthPx }
             ?: Stroke(width = strokeWidthPx, cap = StrokeCap.Round).also { stroke = it }
-        drawOutline(
-            outline = outlineCache.get(shape, size, layoutDirection, this),
-            brush = borderStroke.brush,
-            alpha = 1f,
-            style = outlineStroke
-        )
+        when (val outline = outlineCache.get(shape, size, layoutDirection, this)) {
+            is Outline.Rounded -> {
+                val baseRadius = outline.roundRect.topLeftCornerRadius
+                val adjustedCorner = CornerRadius(
+                    x = (baseRadius.x - halfStroke).coerceAtLeast(0f),
+                    y = (baseRadius.y - halfStroke).coerceAtLeast(0f)
+                )
+                drawRoundRect(
+                    brush = borderStroke.brush,
+                    topLeft = Offset(halfStroke, halfStroke),
+                    size = Size(insetWidth, insetHeight),
+                    cornerRadius = adjustedCorner,
+                    style = outlineStroke
+                )
+            }
+            else -> {
+                inset(halfStroke) {
+                    drawOutline(
+                        outline = outlineCache.get(shape, this.size, layoutDirection, this),
+                        brush = borderStroke.brush,
+                        alpha = 1f,
+                        style = outlineStroke
+                    )
+                }
+            }
+        }
     }
 }

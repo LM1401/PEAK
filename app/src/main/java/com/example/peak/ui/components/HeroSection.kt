@@ -1,6 +1,6 @@
 package com.example.peak.ui.components
 
-import android.util.Log
+import android.util.LruCache
 import androidx.compose.animation.*
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -28,6 +28,7 @@ import com.example.peak.domain.model.BrandPresentationStyle
 import com.example.peak.domain.model.Movie
 import com.example.peak.ui.image.LogoLegibilityTransformation
 import com.example.peak.ui.image.PeakImageLoader
+import kotlinx.coroutines.delay
 
 private val HERO_CONTENT_WIDTH = 640.dp
 private val HERO_COMPACT_SYNOPSIS_MAX_WIDTH = 330.dp
@@ -40,6 +41,12 @@ private val HERO_SYNOPSIS_ABBREVIATIONS = setOf(
 )
 private val HERO_SYNOPSIS_CLAUSE_DELIMITERS = listOf(
     ", ", "; ", " — ", " - ", " and ", " but ", " while ", " which "
+)
+private val WHITESPACE_REGEX = Regex("\\s+")
+private val STUDIO_LEADING_ARTICLE_REGEX = Regex("^(a|an)\\s+", RegexOption.IGNORE_CASE)
+private val STUDIO_TRAILING_SUFFIX_REGEX = Regex(
+    "\\s+(presents|original|originals|production|productions|exclusive)$",
+    RegexOption.IGNORE_CASE
 )
 
 private fun splitFirstTwoSentences(normalized: String): List<String> {
@@ -107,7 +114,7 @@ private fun splitFirstTwoSentences(normalized: String): List<String> {
 }
 
 fun formatHeroSynopsis(raw: String): String {
-    val normalized = raw.trim().replace(Regex("\\s+"), " ")
+    val normalized = raw.trim().replace(WHITESPACE_REGEX, " ")
     if (normalized.isEmpty()) return ""
 
     val sentences = splitFirstTwoSentences(normalized)
@@ -169,10 +176,26 @@ fun formatHeroSynopsis(raw: String): String {
 fun HeroSection(
     focusedMovieProvider: @Composable () -> Movie?,
     modifier: Modifier = Modifier,
-    synopsisAlphaProvider: () -> Float = { 1f },
+    synopsisAlphaProvider: (() -> Float)? = null,
     compactSynopsis: Boolean = false,
 ) {
-    val movie = focusedMovieProvider()
+    val incomingMovie = focusedMovieProvider()
+    var debouncedMovie by remember { mutableStateOf(incomingMovie) }
+
+    LaunchedEffect(incomingMovie) {
+        val current = debouncedMovie
+        val isSameIdentity = current != null &&
+            incomingMovie != null &&
+            current.movieId == incomingMovie.movieId &&
+            current.mediaType == incomingMovie.mediaType
+        if (incomingMovie == null || current == null || isSameIdentity) {
+            debouncedMovie = incomingMovie
+        } else {
+            delay(HERO_FOCUS_DEBOUNCE_MS)
+            debouncedMovie = incomingMovie
+        }
+    }
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -180,7 +203,7 @@ fun HeroSection(
         contentAlignment = Alignment.TopStart
     ) {
         AnimatedContent(
-            targetState = movie,
+            targetState = debouncedMovie,
             contentKey = { it?.movieId },
             transitionSpec = {
                 fadeIn(
@@ -349,8 +372,11 @@ fun HeroSection(
                             maxLines = synopsisMaxLines,
                             overflow = TextOverflow.Ellipsis,
                             lineHeight = synopsisLineHeight,
-                            modifier = synopsisWidthModifier
-                                .graphicsLayer { alpha = synopsisAlphaProvider() }
+                            modifier = if (synopsisAlphaProvider != null) {
+                                synopsisWidthModifier.graphicsLayer { alpha = synopsisAlphaProvider() }
+                            } else {
+                                synopsisWidthModifier
+                            }
                         )
                     }
                 } else {
@@ -363,18 +389,19 @@ fun HeroSection(
 private val SHARED_STUDIO_LOGO_TRANSFORMATION =
     LogoLegibilityTransformation(liftDarkInkOnColoredLogos = true)
 
+private const val HERO_FOCUS_DEBOUNCE_MS = 100L
+private const val STUDIO_LOGO_MAX_WIDTH_PX = 360
+private const val STUDIO_LOGO_MAX_HEIGHT_PX = 68
 private const val DEFAULT_STUDIO_LOGO_ASPECT_RATIO = 2.2f
 private const val TALL_STUDIO_LOGO_ASPECT_THRESHOLD = 1.85f
 private const val WIDE_STUDIO_LOGO_ASPECT_THRESHOLD = 3.6f
+private val STUDIO_LOGO_ASPECT_RATIO_CACHE = LruCache<String, Float>(64)
 
 private fun normalizeStudioForMatching(raw: String): String {
     return raw.trim()
-        .replace(Regex("^(a|an)\\s+", RegexOption.IGNORE_CASE), "")
-        .replace(
-            Regex("\\s+(presents|original|originals|production|productions|exclusive)$", RegexOption.IGNORE_CASE),
-            ""
-        )
-        .replace(Regex("\\s+"), " ")
+        .replace(STUDIO_LEADING_ARTICLE_REGEX, "")
+        .replace(STUDIO_TRAILING_SUFFIX_REGEX, "")
+        .replace(WHITESPACE_REGEX, " ")
         .trim()
 }
 
@@ -389,7 +416,8 @@ private fun StudioBadgeRow(
     val imageLoader = remember(context) { PeakImageLoader.getInstance(context) }
     var logoLoadFailed by remember(studioLogoUrl) { mutableStateOf(false) }
     var logoAspectRatio by remember(studioLogoUrl) {
-        mutableFloatStateOf(DEFAULT_STUDIO_LOGO_ASPECT_RATIO)
+        val cached = studioLogoUrl?.let { STUDIO_LOGO_ASPECT_RATIO_CACHE.get(it) }
+        mutableFloatStateOf(cached ?: DEFAULT_STUDIO_LOGO_ASPECT_RATIO)
     }
 
     val cleanedStudio = remember(studioName) { normalizeStudioForMatching(studioName) }
@@ -399,10 +427,11 @@ private fun StudioBadgeRow(
 
     val isTallEmblem = showStudioLogo && logoAspectRatio < TALL_STUDIO_LOGO_ASPECT_THRESHOLD
     val isUltraWide = showStudioLogo && logoAspectRatio > WIDE_STUDIO_LOGO_ASPECT_THRESHOLD
-    val bottomSpacing = if (isTallEmblem) 10.dp else 8.dp
 
     Row(
-        modifier = modifier.padding(bottom = bottomSpacing),
+        modifier = modifier
+            .padding(bottom = 8.dp)
+            .height(34.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (showStudioLogo) {
@@ -415,8 +444,10 @@ private fun StudioBadgeRow(
                     .data(studioLogoUrl)
                     .memoryCacheKey(logoMemoryKey)
                     .diskCacheKey(studioLogoUrl)
+                    .size(STUDIO_LOGO_MAX_WIDTH_PX, STUDIO_LOGO_MAX_HEIGHT_PX)
                     .transformations(transformation)
                     .allowHardware(true)
+                    .crossfade(false)
                     .build()
             }
             val logoSizeModifier = when {
@@ -440,7 +471,11 @@ private fun StudioBadgeRow(
                 onSuccess = { state ->
                     val intrinsic = state.painter.intrinsicSize
                     if (intrinsic.isSpecified && intrinsic.width > 0f && intrinsic.height > 0f) {
-                        logoAspectRatio = intrinsic.width / intrinsic.height
+                        val ratio = intrinsic.width / intrinsic.height
+                        STUDIO_LOGO_ASPECT_RATIO_CACHE.put(studioLogoUrl, ratio)
+                        if (logoAspectRatio != ratio) {
+                            logoAspectRatio = ratio
+                        }
                     }
                 },
                 onError = { logoLoadFailed = true },
