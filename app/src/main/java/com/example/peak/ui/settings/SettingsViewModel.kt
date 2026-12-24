@@ -10,6 +10,7 @@ import com.example.peak.data.repository.AddonRepository
 import com.example.peak.data.repository.SettingsRepository
 import com.example.peak.data.stream.DeviceCapabilities
 import com.example.peak.domain.model.Addon
+import com.example.peak.domain.model.ScreenStyle
 import com.example.peak.trailer.HeroTrailerStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -25,7 +26,7 @@ import kotlinx.coroutines.withContext
 
 class SettingsViewModel @JvmOverloads constructor(
     private val settingsRepository: SettingsRepository,
-    addonRepository: AddonRepository? = null
+    addonRepository: AddonRepository? = null,
 ) : ViewModel() {
 
     private val cacheClearedState = MutableStateFlow(false)
@@ -45,6 +46,8 @@ class SettingsViewModel @JvmOverloads constructor(
                 debugMode = settingsRepository.debugModeEnabled.value,
                 rdConfigured = initialRdConfigured,
                 heroTrailerStyle = settingsRepository.heroTrailerStyle.value,
+                movieScreenStyle = settingsRepository.movieScreenStyle.value,
+                tvScreenStyle = settingsRepository.tvScreenStyle.value,
                 activeAddonCount = initialActiveAddons,
                 totalAddonCount = initialAddons.size,
                 cacheCleared = false,
@@ -63,17 +66,31 @@ class SettingsViewModel @JvmOverloads constructor(
         }
 
         val addonsFlow = addonRepository?.addons ?: flowOf(emptyList())
-        val baseSettingsFlow = combine(
+        val playbackAndDebridFlow = combine(
             settingsRepository.autoPlayEnabled,
             settingsRepository.debugModeEnabled,
-            settingsRepository.realDebridApiKey,
-            settingsRepository.heroTrailerStyle
-        ) { autoPlay, debugMode, rdKey, heroTrailerStyle ->
+            settingsRepository.realDebridApiKey
+        ) { autoPlay, debugMode, rdKey ->
+            Triple(autoPlay, debugMode, !rdKey.isNullOrBlank())
+        }
+        val screenCustomisationFlow = combine(
+            settingsRepository.heroTrailerStyle,
+            settingsRepository.movieScreenStyle,
+            settingsRepository.tvScreenStyle
+        ) { heroTrailerStyle, movieScreenStyle, tvScreenStyle ->
+            Triple(heroTrailerStyle, movieScreenStyle, tvScreenStyle)
+        }
+        val baseSettingsFlow = combine(
+            playbackAndDebridFlow,
+            screenCustomisationFlow
+        ) { (autoPlay, debugMode, rdConfigured), (heroTrailerStyle, movieScreenStyle, tvScreenStyle) ->
             BaseSettingsSnapshot(
                 autoPlay = autoPlay,
                 debugMode = debugMode,
-                rdConfigured = !rdKey.isNullOrBlank(),
-                heroTrailerStyle = heroTrailerStyle
+                rdConfigured = rdConfigured,
+                heroTrailerStyle = heroTrailerStyle,
+                movieScreenStyle = movieScreenStyle,
+                tvScreenStyle = tvScreenStyle
             )
         }
 
@@ -103,6 +120,8 @@ class SettingsViewModel @JvmOverloads constructor(
                             debugMode = snapshot.base.debugMode,
                             rdConfigured = snapshot.base.rdConfigured,
                             heroTrailerStyle = snapshot.base.heroTrailerStyle,
+                            movieScreenStyle = snapshot.base.movieScreenStyle,
+                            tvScreenStyle = snapshot.base.tvScreenStyle,
                             activeAddonCount = snapshot.activeAddonCount,
                             totalAddonCount = snapshot.totalAddonCount,
                             cacheCleared = snapshot.cacheCleared,
@@ -155,6 +174,18 @@ class SettingsViewModel @JvmOverloads constructor(
                 viewModelScope.launch {
                     val nextStyle = settingsRepository.heroTrailerStyle.value.next()
                     settingsRepository.setHeroTrailerStyle(nextStyle)
+                }
+            }
+            "movie_screen_style" -> {
+                viewModelScope.launch {
+                    val nextStyle = settingsRepository.movieScreenStyle.value.next()
+                    settingsRepository.setMovieScreenStyle(nextStyle)
+                }
+            }
+            "tv_screen_style" -> {
+                viewModelScope.launch {
+                    val nextStyle = settingsRepository.tvScreenStyle.value.next()
+                    settingsRepository.setTvScreenStyle(nextStyle)
                 }
             }
         }
@@ -257,6 +288,8 @@ class SettingsViewModel @JvmOverloads constructor(
             debugMode: Boolean,
             rdConfigured: Boolean,
             heroTrailerStyle: HeroTrailerStyle,
+            movieScreenStyle: ScreenStyle,
+            tvScreenStyle: ScreenStyle,
             activeAddonCount: Int,
             totalAddonCount: Int,
             cacheCleared: Boolean,
@@ -284,9 +317,27 @@ class SettingsViewModel @JvmOverloads constructor(
                     title = "Hero Trailer Style",
                     subtitle = "Presentation mode for Home screen hero video previews",
                     type = SettingsItemType.VALUE_CYCLE,
-                    category = SettingsCategoryId.PLAYBACK_VIDEO,
-                    sectionTitle = "HOME VIDEO PREVIEWS",
+                    category = SettingsCategoryId.SCREEN_CUSTOMISATION,
+                    sectionTitle = "HOME SCREEN",
                     valueBadge = heroTrailerStyle.label
+                ),
+                SettingsItem(
+                    id = "movie_screen_style",
+                    title = "Screen Style",
+                    subtitle = "Choose between the Classic Movies layout or Home hero & rows layout",
+                    type = SettingsItemType.VALUE_CYCLE,
+                    category = SettingsCategoryId.SCREEN_CUSTOMISATION,
+                    sectionTitle = "MOVIE SCREEN",
+                    valueBadge = movieScreenStyle.label
+                ),
+                SettingsItem(
+                    id = "tv_screen_style",
+                    title = "Screen Style",
+                    subtitle = "Choose between the Classic TV Shows layout or Home hero & rows layout",
+                    type = SettingsItemType.VALUE_CYCLE,
+                    category = SettingsCategoryId.SCREEN_CUSTOMISATION,
+                    sectionTitle = "TV SHOW SCREEN",
+                    valueBadge = tvScreenStyle.label
                 ),
                 SettingsItem(
                     id = "addons",
@@ -384,7 +435,9 @@ private data class BaseSettingsSnapshot(
     val autoPlay: Boolean,
     val debugMode: Boolean,
     val rdConfigured: Boolean,
-    val heroTrailerStyle: HeroTrailerStyle
+    val heroTrailerStyle: HeroTrailerStyle,
+    val movieScreenStyle: ScreenStyle,
+    val tvScreenStyle: ScreenStyle
 )
 
 private data class CombinedSettingsSnapshot(

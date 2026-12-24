@@ -20,9 +20,12 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.example.peak.PeakDependencyProvider
 import com.example.peak.domain.model.FocusState
 import com.example.peak.domain.model.Movie
+import com.example.peak.domain.model.ScreenStyle
 import com.example.peak.ui.components.HomeBaseLayout
+import com.example.peak.ui.components.HomeStyleBrowseScreen
 import com.example.peak.ui.components.MovieRow
 import com.example.peak.ui.screens.home.HomeConstants
 import com.example.peak.ui.focus.rememberFocusMemoryManager
@@ -46,14 +49,32 @@ fun SeriesScreen(
     onSidebarItemSelected: (SidebarItemType) -> Unit,
     onMovieClick: (Movie) -> Unit
 ) {
+    val context = LocalContext.current
+    val settingsRepository = remember(context) { PeakDependencyProvider.getSettingsRepository(context) }
+    val screenStyle by settingsRepository.tvScreenStyle.collectAsState()
+
     val focusStateFlow = viewModel.focusState
     val rows by viewModel.rows.collectAsState()
     val loading by viewModel.loading.collectAsState()
 
+    if (screenStyle == ScreenStyle.HOME_STYLE) {
+        HomeStyleBrowseScreen(
+            selectedSidebarItem = SidebarItemType.TV,
+            rows = rows,
+            loading = loading,
+            focusStateFlow = focusStateFlow,
+            emptyTitle = "No series found.",
+            emptySubtitle = "Try again later or check back for new additions.",
+            onSidebarItemSelected = onSidebarItemSelected,
+            onMovieFocused = viewModel::onMovieFocused,
+            onMovieSelected = viewModel::onMovieSelected,
+            onMovieClick = onMovieClick
+        )
+        return
+    }
+
     // Collect ONLY the row ID at the top level to minimize recompositions
     val focusRowId by remember { focusStateFlow.map { it?.rowId }.distinctUntilChanged() }.collectAsState(null)
-
-    val context = LocalContext.current
     val focusManager = rememberFocusMemoryManager()
     val focusRegistry = com.example.peak.ui.focus.rememberMovieRowFocusManager()
     val contentFocusRequester = remember { FocusRequester() }

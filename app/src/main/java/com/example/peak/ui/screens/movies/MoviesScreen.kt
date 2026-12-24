@@ -35,6 +35,8 @@ import androidx.tv.material3.Text
 import com.example.peak.PeakDependencyProvider
 import com.example.peak.data.watchlist.WatchlistStorage
 import com.example.peak.domain.model.Movie
+import com.example.peak.domain.model.ScreenStyle
+import com.example.peak.ui.components.HomeStyleBrowseScreen
 import com.example.peak.ui.components.sidebar.Sidebar
 import com.example.peak.ui.components.sidebar.SidebarItemType
 import com.example.peak.ui.focus.rememberFocusMemoryManager
@@ -64,11 +66,33 @@ fun MoviesScreen(
     onMovieClick: (Movie) -> Unit,
     onDiscoveryClick: (DiscoveryFilter) -> Unit = {}
 ) {
+    val context = LocalContext.current
+    val settingsRepository = remember(context) { PeakDependencyProvider.getSettingsRepository(context) }
+    val screenStyle by settingsRepository.movieScreenStyle.collectAsState()
+
     val uiState by viewModel.uiState.collectAsState()
     val rows by viewModel.rows.collectAsState()
     val loading by viewModel.loading.collectAsState()
 
-    val context = LocalContext.current
+    if (screenStyle == ScreenStyle.HOME_STYLE) {
+        val homeStyleRows = remember(rows, uiState.editorialRows) {
+            (rows + uiState.editorialRows).filter { it.movies.isNotEmpty() }
+        }
+        HomeStyleBrowseScreen(
+            selectedSidebarItem = SidebarItemType.MOVIES,
+            rows = homeStyleRows,
+            loading = loading,
+            focusStateFlow = viewModel.focusState,
+            emptyTitle = "No movies found.",
+            emptySubtitle = "Try again later or check your network connection.",
+            onSidebarItemSelected = onSidebarItemSelected,
+            onMovieFocused = viewModel::onMovieFocused,
+            onMovieSelected = viewModel::onMovieSelected,
+            onMovieClick = onMovieClick
+        )
+        return
+    }
+
     val density = LocalDensity.current
     val coroutineScope = rememberCoroutineScope()
 

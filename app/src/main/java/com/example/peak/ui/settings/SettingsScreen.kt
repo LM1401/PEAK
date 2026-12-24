@@ -272,11 +272,11 @@ fun SettingsScreen(
                     .fillMaxSize()
                     .padding(start = HomeConstants.HOME_SIDEBAR_WIDTH)
             ) {
-                // LEFT PANE (~31% width): Breadcrumb + SETTINGS Title + Category Rail + D-Pad Footer
+                // LEFT PANE (~32% width): Breadcrumb + SETTINGS Title + Category Rail + D-Pad Footer
                 Column(
                     modifier = Modifier
                         .fillMaxHeight()
-                        .fillMaxWidth(0.315f)
+                        .fillMaxWidth(0.32f)
                         .background(PeakLeftPaneTint.copy(alpha = 0.62f))
                         .padding(start = 24.dp, end = 24.dp, top = 36.dp, bottom = 24.dp)
                         .focusGroup(),
@@ -288,11 +288,11 @@ fun SettingsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "HOME  ›  SETTINGS  ›  ",
+                                text = "SETTINGS › ",
                                 color = Color.White.copy(alpha = 0.44f),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium,
-                                letterSpacing = 1.3.sp,
+                                letterSpacing = 1.0.sp,
                                 maxLines = 1
                             )
                             Text(
@@ -300,7 +300,7 @@ fun SettingsScreen(
                                 color = Color.White.copy(alpha = 0.86f),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 1.3.sp,
+                                letterSpacing = 1.0.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -583,7 +583,7 @@ private fun SettingsCategoryRailCard(
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -608,14 +608,14 @@ private fun SettingsCategoryRailCard(
                     )
                 }
 
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(10.dp))
 
                 Text(
                     text = category.railTitle,
                     color = Color.White.copy(alpha = contentAlpha),
                     fontSize = 13.sp,
                     fontWeight = if (isFocused || isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                    letterSpacing = 0.8.sp,
+                    letterSpacing = 0.6.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1103,8 +1103,50 @@ private fun peakPrimaryDialogButtonColors(): ButtonColors = ButtonDefaults.color
 
 private fun SettingsCategoryId.icon(): ImageVector = when (this) {
     SettingsCategoryId.PLAYBACK_VIDEO -> Icons.Default.PlayArrow
+    SettingsCategoryId.SCREEN_CUSTOMISATION -> ScreenCustomisationIcon
     SettingsCategoryId.SOURCES_ADDONS -> AddonPuzzleIcon
     SettingsCategoryId.ABOUT_DIAGNOSTICS -> Icons.Default.Settings
+}
+
+private val ScreenCustomisationIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "ScreenCustomisation",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).apply {
+        path(fill = SolidColor(Color.White)) {
+            // Top-left hero block
+            moveTo(3.0f, 13.0f)
+            horizontalLineTo(11.0f)
+            verticalLineTo(3.0f)
+            horizontalLineTo(3.0f)
+            verticalLineTo(13.0f)
+            close()
+            // Bottom-left row block
+            moveTo(3.0f, 21.0f)
+            horizontalLineTo(11.0f)
+            verticalLineTo(15.0f)
+            horizontalLineTo(3.0f)
+            verticalLineTo(21.0f)
+            close()
+            // Bottom-right card block
+            moveTo(13.0f, 21.0f)
+            horizontalLineTo(21.0f)
+            verticalLineTo(11.0f)
+            horizontalLineTo(13.0f)
+            verticalLineTo(21.0f)
+            close()
+            // Top-right banner block
+            moveTo(13.0f, 3.0f)
+            verticalLineTo(9.0f)
+            horizontalLineTo(21.0f)
+            verticalLineTo(3.0f)
+            horizontalLineTo(13.0f)
+            close()
+        }
+    }.build()
 }
 
 private val AddonPuzzleIcon: ImageVector by lazy {
