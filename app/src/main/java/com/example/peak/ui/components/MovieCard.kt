@@ -62,8 +62,13 @@ import coil.request.ImageRequest
 import com.example.peak.domain.model.Movie
 import com.example.peak.ui.components.sidebar.BookmarkIcon
 import com.example.peak.ui.image.PeakImageLoader
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+
+private const val CARD_BACKDROP_SETTLE_DELAY_MS = 100L
+private const val CARD_BACKDROP_UNMOUNT_DELAY_MS = 180L
 
 private val CARD_SHAPE = RoundedCornerShape(12.dp)
 private val DETAIL_CARD_SHAPE = RoundedCornerShape(8.dp)
@@ -89,71 +94,131 @@ fun MovieCard(
     modifier: Modifier = Modifier,
     progress: Float? = null,
     glowEnabled: Boolean = true,
-    shimmerEnabled: Boolean = true
+    shimmerEnabled: Boolean = true,
+    settledProvider: (() -> Boolean)? = null
 ) {
     val context = LocalContext.current
-    val imageLoader = remember { PeakImageLoader.getInstance(context) }
+    val imageLoader = remember(context) { PeakImageLoader.getInstance(context) }
+
+    val posterKey = remember(movie.movieId, movie.mediaType) {
+        "${movie.mediaType.name}_${movie.movieId}"
+    }
+    val cardBackdropKey = remember(posterKey) { "${posterKey}_card_backdrop" }
+
+    val posterRequest = remember(context, posterKey, movie.imageUrl) {
+        if (movie.imageUrl.isBlank()) {
+            null
+        } else {
+            ImageRequest.Builder(context)
+                .data(movie.imageUrl)
+                .memoryCacheKey(posterKey)
+                .diskCacheKey(posterKey)
+                .size(290, 400)
+                .crossfade(false)
+                .allowHardware(true)
+                .build()
+        }
+    }
+
+    val cardBackdropRequest = remember(context, cardBackdropKey, movie.backdropUrl) {
+        if (movie.backdropUrl.isBlank()) {
+            null
+        } else {
+            ImageRequest.Builder(context)
+                .data(movie.backdropUrl)
+                .memoryCacheKey(cardBackdropKey)
+                .diskCacheKey(cardBackdropKey)
+                .size(640, 400)
+                .crossfade(false)
+                .allowHardware(true)
+                .build()
+        }
+    }
 
     // LOCAL INTERACTION STATE: Zero-latency focus tracking via InteractionSource
     val interactionSource = remember { MutableInteractionSource() }
     val isLocalFocused by interactionSource.collectIsFocusedAsState()
 
-    // GPU-ACCELERATED SCALE: Subtle pop-out effect (read in PeakFocusCard's single graphicsLayer)
+    // GPU-ACCELERATED SCALE: Subtle pop-out effect (read strictly in PeakFocusCard's graphicsLayer)
     val scaleState = animateFloatAsState(
         targetValue = if (isLocalFocused) 1.02f else 1f,
         animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
         label = "movie_card_scale"
     )
-    val isShadowActive by remember(glowEnabled) {
-        derivedStateOf {
-            glowEnabled && isLocalFocused && abs(scaleState.value - 1.02f) < 0.0005f
+    val scaleProvider = remember(scaleState) { { scaleState.value } }
+    val currentSettledProvider by rememberUpdatedState(settledProvider)
+    val glowEnabledProvider = remember(scaleState) {
+        {
+            val externalSettled = currentSettledProvider?.invoke() ?: true
+            externalSettled && abs(scaleState.value - 1.02f) < 0.0005f
         }
     }
 
+    // DEFERRED BACKDROP MOUNT: Avoid mounting/unmounting 640x400 AsyncImage during rapid D-pad scrolling
+    var isBackdropMounted by remember(cardBackdropKey, movie.backdropUrl) { mutableStateOf(false) }
+    var isBackdropTargetVisible by remember(cardBackdropKey, movie.backdropUrl) { mutableStateOf(false) }
+    var isBackdropLoaded by remember(cardBackdropKey, movie.backdropUrl) { mutableStateOf(false) }
+
+    LaunchedEffect(isLocalFocused, cardBackdropRequest) {
+        if (isLocalFocused && cardBackdropRequest != null) {
+            delay(CARD_BACKDROP_SETTLE_DELAY_MS)
+            val settledCheck = currentSettledProvider
+            if (settledCheck != null && !settledCheck()) {
+                snapshotFlow { settledCheck() }.first { it }
+            }
+            isBackdropMounted = true
+            isBackdropTargetVisible = true
+        } else {
+            isBackdropTargetVisible = false
+            if (isBackdropMounted) {
+                delay(CARD_BACKDROP_UNMOUNT_DELAY_MS)
+                isBackdropMounted = false
+                isBackdropLoaded = false
+            }
+        }
+    }
+
+    val backdropAlphaState = animateFloatAsState(
+        targetValue = if (isBackdropTargetVisible && isBackdropLoaded) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = if (isBackdropTargetVisible) 120 else 80,
+            easing = FastOutSlowInEasing
+        ),
+        label = "card_backdrop_alpha"
+    )
+
+    val rememberedOnClick = remember(onClick, movie) { { onClick(movie) } }
+    val currentOnFocus by rememberUpdatedState(onFocus)
+    val currentMovie by rememberUpdatedState(movie)
+
     PeakFocusCard(
-        onClick = { onClick(movie) },
+        onClick = rememberedOnClick,
         shape = CARD_SHAPE,
         containerColor = CARD_CONTAINER_COLOR,
         focusedBorderStroke = FOCUSED_BORDER_STROKE,
         focusedGlowColor = FOCUSED_GLOW_COLOR,
-        focusedGlowElevation = if (isShadowActive) 20.dp else 0.dp,
-        glowEnabled = isShadowActive,
-        scaleProvider = { scaleState.value },
+        focusedGlowElevation = 20.dp,
+        glowEnabled = glowEnabled,
+        glowEnabledProvider = glowEnabledProvider,
+        scaleProvider = scaleProvider,
         interactionSource = interactionSource,
         modifier = modifier
             .onFocusChanged { state ->
                 if (state.isFocused) {
-                    onFocus(movie)
+                    currentOnFocus(currentMovie)
                 }
             }
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            val posterKey = remember(movie.movieId, movie.mediaType) { "${movie.mediaType.name}_${movie.movieId}" }
-            val cardBackdropKey = remember(posterKey) { "${posterKey}_card_backdrop" }
-            var isImageError by remember(movie.movieId, movie.mediaType, movie.imageUrl) { mutableStateOf(false) }
-            var isPosterLoaded by remember(movie.movieId, movie.mediaType, movie.imageUrl) { mutableStateOf(false) }
+            var isImageError by remember(posterKey, movie.imageUrl) { mutableStateOf(false) }
+            var isPosterLoaded by remember(posterKey, movie.imageUrl) { mutableStateOf(false) }
 
-            if (movie.imageUrl.isBlank() || isImageError) {
+            if (posterRequest == null || isImageError) {
                 // Visual fallback for missing, invalid or failed image requests
                 CardFallbackContent(movie = movie)
             } else {
                 if (!isPosterLoaded && shimmerEnabled) {
                     ShimmerBox()
-                }
-
-                val posterRequest = remember<ImageRequest>(
-                    movie.movieId,
-                    movie.mediaType,
-                    movie.imageUrl
-                ) {
-                    ImageRequest.Builder(context)
-                        .data(movie.imageUrl)
-                        .memoryCacheKey(posterKey)
-                        .diskCacheKey(posterKey)
-                        .size(290, 400)
-                        .crossfade(false)
-                        .allowHardware(true)
-                        .build()
                 }
 
                 // Base Layer: Poster
@@ -167,40 +232,19 @@ fun MovieCard(
                     modifier = Modifier.fillMaxSize()
                 )
 
-                val cardBackdropRequest = remember<ImageRequest?>(
-                    movie.movieId,
-                    movie.mediaType,
-                    movie.backdropUrl
-                ) {
-                    if (movie.backdropUrl.isBlank()) {
-                        null
-                    } else {
-                        ImageRequest.Builder(context)
-                            .data(movie.backdropUrl)
-                            .memoryCacheKey(cardBackdropKey)
-                            .diskCacheKey(cardBackdropKey)
-                            .size(640, 400)
-                            .crossfade(false)
-                            .allowHardware(true)
-                            .build()
-                    }
-                }
-
-                // Top Layer: Backdrop (only when focused)
-                val showCardBackdrop = isLocalFocused && cardBackdropRequest != null
-
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = showCardBackdrop,
-                    enter = androidx.compose.animation.fadeIn(animationSpec = tween(120, easing = FastOutSlowInEasing)),
-                    exit = androidx.compose.animation.fadeOut(animationSpec = tween(80, easing = FastOutSlowInEasing)),
-                    modifier = Modifier.fillMaxSize()
-                ) {
+                // Top Layer: Settled Landscape Backdrop (faded strictly in draw phase)
+                if (isBackdropMounted && cardBackdropRequest != null) {
                     AsyncImage(
                         model = cardBackdropRequest,
                         imageLoader = imageLoader,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
+                        onSuccess = { isBackdropLoaded = true },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                alpha = backdropAlphaState.value
+                            }
                     )
                 }
             }
@@ -247,16 +291,15 @@ fun DetailMovieCard(
         targetValue = if (isLocalFocused) 1.04f else 1f,
         label = "detail_card_scale"
     )
-    val isShadowActive by remember {
-        derivedStateOf {
-            isLocalFocused && abs(scaleState.value - 1.04f) < 0.0005f
-        }
+    val scaleProvider = remember(scaleState) { { scaleState.value } }
+    val glowEnabledProvider = remember(scaleState) {
+        { abs(scaleState.value - 1.04f) < 0.0005f }
     }
     val focusedBorderStroke = remember(focusedBorderColor) {
         BorderStroke(2.dp, focusedBorderColor)
     }
 
-    val imageRequest = remember(movie.movieId, movie.mediaType, movie.imageUrl) {
+    val imageRequest = remember(context, movie.movieId, movie.mediaType, movie.imageUrl) {
         val cacheKey = "${movie.mediaType.name}_${movie.movieId}"
         ImageRequest.Builder(context)
             .data(movie.imageUrl)
@@ -273,9 +316,9 @@ fun DetailMovieCard(
         containerColor = CARD_CONTAINER_COLOR,
         focusedBorderStroke = focusedBorderStroke,
         focusedGlowColor = focusedBorderColor.copy(alpha = 0.3f),
-        focusedGlowElevation = if (isShadowActive) 8.dp else 0.dp,
-        glowEnabled = isShadowActive,
-        scaleProvider = { scaleState.value },
+        focusedGlowElevation = 8.dp,
+        glowEnabledProvider = glowEnabledProvider,
+        scaleProvider = scaleProvider,
         interactionSource = interactionSource,
         modifier = modifier
             .width(120.dp)
@@ -402,16 +445,19 @@ private fun PeakFocusCard(
     focusedGlowElevation: Dp,
     modifier: Modifier = Modifier,
     glowEnabled: Boolean = true,
+    glowEnabledProvider: () -> Boolean = { true },
     scaleProvider: () -> Float = { 1f },
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     content: @Composable BoxScope.() -> Unit
 ) {
-    val focused by interactionSource.collectIsFocusedAsState()
-    val pressed by interactionSource.collectIsPressedAsState()
-    val activeElevationDp = if (glowEnabled && focused && !pressed) focusedGlowElevation else 0.dp
-    val glowElevationPx = with(LocalDensity.current) { activeElevationDp.toPx() }
-    val currentGlowElevationPx by rememberUpdatedState(glowElevationPx)
-    val showBorder = focused || pressed
+    val focusedState = interactionSource.collectIsFocusedAsState()
+    val pressedState = interactionSource.collectIsPressedAsState()
+    val maxGlowElevationPx = with(LocalDensity.current) { focusedGlowElevation.toPx() }
+    val currentGlowEnabled by rememberUpdatedState(glowEnabled)
+    val currentGlowEnabledProvider by rememberUpdatedState(glowEnabledProvider)
+    val showBorderProvider = remember(focusedState, pressedState) {
+        { focusedState.value || pressedState.value }
+    }
     val coroutineScope = rememberCoroutineScope()
     val pressInteraction = remember { PressInteraction.Press(Offset.Zero) }
 
@@ -419,7 +465,7 @@ private fun PeakFocusCard(
         Box(
             modifier = modifier
                 .onFocusChanged {
-                    if (!it.isFocused && pressed) {
+                    if (!it.isFocused && pressedState.value) {
                         coroutineScope.launch {
                             interactionSource.emit(PressInteraction.Release(pressInteraction))
                         }
@@ -456,7 +502,17 @@ private fun PeakFocusCard(
                     transformOrigin = TransformOrigin.Center
                     this.shape = shape
                     this.clip = true
-                    val elevationPx = currentGlowElevationPx
+                    val elevationPx = if (
+                        currentGlowEnabled &&
+                        maxGlowElevationPx > 0f &&
+                        focusedState.value &&
+                        !pressedState.value &&
+                        currentGlowEnabledProvider()
+                    ) {
+                        maxGlowElevationPx
+                    } else {
+                        0f
+                    }
                     this.shadowElevation = elevationPx
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && elevationPx > 0f) {
                         this.ambientShadowColor = focusedGlowColor
@@ -464,7 +520,7 @@ private fun PeakFocusCard(
                     }
                 }
                 .background(containerColor)
-                .then(CardBorderElement(shape, focusedBorderStroke, showBorder)),
+                .then(CardBorderElement(shape, focusedBorderStroke, showBorderProvider)),
             propagateMinConstraints = true,
             content = content
         )
@@ -496,30 +552,30 @@ private class OutlineCache {
 private data class CardBorderElement(
     val shape: Shape,
     val borderStroke: BorderStroke,
-    val enabled: Boolean
+    val enabledProvider: () -> Boolean
 ) : ModifierNodeElement<CardBorderNode>() {
-    override fun create() = CardBorderNode(shape, borderStroke, enabled)
+    override fun create() = CardBorderNode(shape, borderStroke, enabledProvider)
 
     override fun update(node: CardBorderNode) {
-        node.update(shape, borderStroke, enabled)
+        node.update(shape, borderStroke, enabledProvider)
     }
 }
 
 private class CardBorderNode(
     private var shape: Shape,
     private var borderStroke: BorderStroke,
-    private var enabled: Boolean
+    private var enabledProvider: () -> Boolean
 ) : DrawModifierNode, Modifier.Node() {
     private val outlineCache = OutlineCache()
     private var stroke: Stroke? = null
 
-    fun update(shape: Shape, borderStroke: BorderStroke, enabled: Boolean) {
+    fun update(shape: Shape, borderStroke: BorderStroke, enabledProvider: () -> Boolean) {
         val changed = this.shape != shape ||
             this.borderStroke != borderStroke ||
-            this.enabled != enabled
+            this.enabledProvider !== enabledProvider
         this.shape = shape
         this.borderStroke = borderStroke
-        this.enabled = enabled
+        this.enabledProvider = enabledProvider
         if (changed) {
             invalidateDraw()
         }
@@ -527,7 +583,7 @@ private class CardBorderNode(
 
     override fun ContentDrawScope.draw() {
         drawContent()
-        if (!enabled) return
+        if (!enabledProvider()) return
         val strokeWidthPx = borderStroke.width.toPx()
         val halfStroke = strokeWidthPx * 0.5f
         val insetWidth = (size.width - strokeWidthPx).coerceAtLeast(0f)
