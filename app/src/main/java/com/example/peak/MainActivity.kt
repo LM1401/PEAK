@@ -171,11 +171,16 @@ fun PEAKApp() {
 
         composable("settings") {
             val settingsRepository = remember { PeakDependencyProvider.getSettingsRepository(context) }
+            val addonRepository = remember { PeakDependencyProvider.getAddonRepository(context) }
             val settingsViewModel: com.example.peak.ui.settings.SettingsViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
-                factory = com.example.peak.ui.settings.SettingsViewModelFactory(settingsRepository)
+                factory = com.example.peak.ui.settings.SettingsViewModelFactory(
+                    settingsRepository = settingsRepository,
+                    addonRepository = addonRepository
+                )
             )
             com.example.peak.ui.settings.SettingsScreen(
                 viewModel = settingsViewModel,
+                onSidebarItemSelected = onSidebarItemSelected,
                 onNavigateToAddons = { navController.navigate("addons") },
                 onBackClick = { navController.popBackStack() }
             )

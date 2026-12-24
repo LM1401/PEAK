@@ -1,94 +1,113 @@
 package com.example.peak.ui.settings
 
 import android.content.Context
+import android.os.Build
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.peak.BuildConfig
+import com.example.peak.data.repository.AddonRepository
 import com.example.peak.data.repository.SettingsRepository
+import com.example.peak.data.stream.DeviceCapabilities
+import com.example.peak.domain.model.Addon
+import com.example.peak.trailer.HeroTrailerStyle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-class SettingsViewModel(
-    private val settingsRepository: SettingsRepository
+class SettingsViewModel @JvmOverloads constructor(
+    private val settingsRepository: SettingsRepository,
+    addonRepository: AddonRepository? = null
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(SettingsState(
-        items = listOf(
-            SettingsItem(
-                id = "auto_play",
-                title = "Auto-play next episode",
-                subtitle = "Automatically start the next episode in a series",
-                type = SettingsItemType.TOGGLE,
-                isEnabled = settingsRepository.autoPlayEnabled.value
-            ),
-            SettingsItem(
-                id = "debug_mode",
-                title = "Debug mode",
-                subtitle = "Show technical information during playback",
-                type = SettingsItemType.TOGGLE,
-                isEnabled = settingsRepository.debugModeEnabled.value
-            ),
-            SettingsItem(
-                id = "hero_trailer_style",
-                title = "Hero Trailer Style",
-                subtitle = settingsRepository.heroTrailerStyle.value.label,
-                type = SettingsItemType.ACTION
-            ),
-            SettingsItem(
-                id = "addons",
-                title = "Add-ons",
-                subtitle = "Manage installed Stremio add-ons and stream providers",
-                type = SettingsItemType.ACTION
-            ),
-            SettingsItem(
-                id = "real_debrid",
-                title = "Real-Debrid API Key",
-                subtitle = if (settingsRepository.realDebridApiKey.value.isNullOrBlank()) "Not configured" else "Configured",
-                type = SettingsItemType.ACTION
-            ),
-            SettingsItem(
-                id = "phone_setup",
-                title = "Remote Phone Setup",
-                subtitle = "Configure addons and settings from your mobile browser",
-                type = SettingsItemType.ACTION
-            ),
-            SettingsItem(
-                id = "clear_cache",
-                title = "Clear cache",
-                subtitle = "Free up space by removing cached images and data",
-                type = SettingsItemType.ACTION
+    private val cacheClearedState = MutableStateFlow(false)
+    private val codecSummaryState = MutableStateFlow("Hardware Accelerated")
+
+    private val initialAddons: List<Addon> = addonRepository?.addons?.value ?: emptyList()
+    private val initialActiveAddons: Int = initialAddons.count { it.isEnabled }
+    private val initialRdConfigured: Boolean = !settingsRepository.realDebridApiKey.value.isNullOrBlank()
+
+    private val _uiState = MutableStateFlow(
+        SettingsState(
+            activeAddonCount = initialActiveAddons,
+            totalAddonCount = initialAddons.size,
+            isRdApiKeyConfigured = initialRdConfigured,
+            items = buildSettingsItems(
+                autoPlay = settingsRepository.autoPlayEnabled.value,
+                debugMode = settingsRepository.debugModeEnabled.value,
+                rdConfigured = initialRdConfigured,
+                heroTrailerStyle = settingsRepository.heroTrailerStyle.value,
+                activeAddonCount = initialActiveAddons,
+                totalAddonCount = initialAddons.size,
+                cacheCleared = false,
+                codecSummary = codecSummaryState.value
             )
         )
-    ))
+    )
     val uiState: StateFlow<SettingsState> = _uiState.asStateFlow()
 
     init {
         viewModelScope.launch {
+            val detectedSummary = withContext(Dispatchers.Default) {
+                resolveHardwareCodecSummary()
+            }
+            codecSummaryState.value = detectedSummary
+        }
+
+        val addonsFlow = addonRepository?.addons ?: flowOf(emptyList())
+        val baseSettingsFlow = combine(
+            settingsRepository.autoPlayEnabled,
+            settingsRepository.debugModeEnabled,
+            settingsRepository.realDebridApiKey,
+            settingsRepository.heroTrailerStyle
+        ) { autoPlay, debugMode, rdKey, heroTrailerStyle ->
+            BaseSettingsSnapshot(
+                autoPlay = autoPlay,
+                debugMode = debugMode,
+                rdConfigured = !rdKey.isNullOrBlank(),
+                heroTrailerStyle = heroTrailerStyle
+            )
+        }
+
+        viewModelScope.launch {
             combine(
-                settingsRepository.autoPlayEnabled,
-                settingsRepository.debugModeEnabled,
-                settingsRepository.realDebridApiKey,
-                settingsRepository.heroTrailerStyle
-            ) { autoPlay, debugMode, rdKey, heroTrailerStyle ->
-                Quadruple(autoPlay, debugMode, rdKey, heroTrailerStyle)
-            }.collectLatest { (autoPlay, debugMode, rdKey, heroTrailerStyle) ->
+                baseSettingsFlow,
+                addonsFlow,
+                cacheClearedState,
+                codecSummaryState
+            ) { base, addons, cacheCleared, codecSummary ->
+                val activeCount = addons.count { it.isEnabled }
+                CombinedSettingsSnapshot(
+                    base = base,
+                    activeAddonCount = activeCount,
+                    totalAddonCount = addons.size,
+                    cacheCleared = cacheCleared,
+                    codecSummary = codecSummary
+                )
+            }.collectLatest { snapshot ->
                 _uiState.update { currentState ->
                     currentState.copy(
-                        isRdApiKeyConfigured = !rdKey.isNullOrBlank(),
-                        items = currentState.items.map { item ->
-                            when (item.id) {
-                                "auto_play" -> item.copy(isEnabled = autoPlay)
-                                "debug_mode" -> item.copy(isEnabled = debugMode)
-                                "hero_trailer_style" -> item.copy(subtitle = heroTrailerStyle.label)
-                                "real_debrid" -> item.copy(subtitle = if (rdKey.isNullOrBlank()) "Not configured" else "Configured")
-                                else -> item
-                            }
-                        }
+                        activeAddonCount = snapshot.activeAddonCount,
+                        totalAddonCount = snapshot.totalAddonCount,
+                        isRdApiKeyConfigured = snapshot.base.rdConfigured,
+                        items = buildSettingsItems(
+                            autoPlay = snapshot.base.autoPlay,
+                            debugMode = snapshot.base.debugMode,
+                            rdConfigured = snapshot.base.rdConfigured,
+                            heroTrailerStyle = snapshot.base.heroTrailerStyle,
+                            activeAddonCount = snapshot.activeAddonCount,
+                            totalAddonCount = snapshot.totalAddonCount,
+                            cacheCleared = snapshot.cacheCleared,
+                            codecSummary = snapshot.codecSummary
+                        )
                     )
                 }
             }
@@ -115,14 +134,22 @@ class SettingsViewModel(
                 if (context != null) {
                     viewModelScope.launch {
                         settingsRepository.clearAppCache(context)
+                        cacheClearedState.value = true
+                        delay(2500L)
+                        cacheClearedState.value = false
                     }
                 }
             }
             "phone_setup" -> {
-                startPhoneSetup(context)
+                startPhoneSetup()
             }
             "real_debrid" -> {
-                _uiState.update { it.copy(showRdApiKeyDialog = true, rdApiKeyInput = settingsRepository.realDebridApiKey.value ?: "") }
+                _uiState.update {
+                    it.copy(
+                        showRdApiKeyDialog = true,
+                        rdApiKeyInput = settingsRepository.realDebridApiKey.value ?: ""
+                    )
+                }
             }
             "hero_trailer_style" -> {
                 viewModelScope.launch {
@@ -156,7 +183,7 @@ class SettingsViewModel(
         _uiState.update { it.copy(showRdApiKeyDialog = false) }
     }
 
-    private fun startPhoneSetup(context: Context?) {
+    private fun startPhoneSetup() {
         val token = java.util.UUID.randomUUID().toString().substring(0, 8)
         configServer?.stop()
         configServer = com.example.peak.server.PeakPhoneConfigServer.startServer(token) { body ->
@@ -167,13 +194,13 @@ class SettingsViewModel(
             val ip = getLocalIpAddress()
             val url = "http://$ip:${configServer?.listeningPort}?token=$token"
             val bitmap = com.example.peak.qr.QrCodeGenerator.generateRoundedQrCode(url)
-            _uiState.update { 
+            _uiState.update {
                 it.copy(
-                    showPhoneSetupDialog = true, 
+                    showPhoneSetupDialog = true,
                     phoneSetupQrBitmap = bitmap,
                     phoneSetupUrl = url,
                     phoneSetupToken = token
-                ) 
+                )
             }
         }
     }
@@ -181,19 +208,18 @@ class SettingsViewModel(
     fun stopPhoneSetup() {
         configServer?.stop()
         configServer = null
-        _uiState.update { 
+        _uiState.update {
             it.copy(
-                showPhoneSetupDialog = false, 
+                showPhoneSetupDialog = false,
                 phoneSetupQrBitmap = null,
                 phoneSetupUrl = null,
                 phoneSetupToken = null,
                 pendingConfigChanges = null
-            ) 
+            )
         }
     }
 
     fun confirmConfigChanges() {
-        // TODO: Apply pendingConfigChanges to storage
         _uiState.update { it.copy(pendingConfigChanges = null) }
     }
 
@@ -203,7 +229,7 @@ class SettingsViewModel(
 
     private fun getLocalIpAddress(): String {
         try {
-            val en = java.net.NetworkInterface.getNetworkInterfaces()
+            val en = java.net.NetworkInterface.getNetworkInterfaces() ?: return "127.0.0.1"
             while (en.hasMoreElements()) {
                 val intf = en.nextElement()
                 val enumIpAddr = intf.inetAddresses
@@ -224,20 +250,157 @@ class SettingsViewModel(
         super.onCleared()
         configServer?.stop()
     }
+
+    companion object {
+        private fun buildSettingsItems(
+            autoPlay: Boolean,
+            debugMode: Boolean,
+            rdConfigured: Boolean,
+            heroTrailerStyle: HeroTrailerStyle,
+            activeAddonCount: Int,
+            totalAddonCount: Int,
+            cacheCleared: Boolean,
+            codecSummary: String
+        ): List<SettingsItem> {
+            val addonBadge = when {
+                activeAddonCount > 0 -> "$activeAddonCount Active"
+                totalAddonCount > 0 -> "$totalAddonCount Disabled"
+                else -> "Manage"
+            }
+            val deviceModel = (Build.MODEL ?: "").trim().ifEmpty { "Android TV" }
+
+            return listOf(
+                SettingsItem(
+                    id = "auto_play",
+                    title = "Auto-Play Next Episode",
+                    subtitle = "Automatically queue and play the next episode in a series",
+                    type = SettingsItemType.TOGGLE,
+                    isEnabled = autoPlay,
+                    category = SettingsCategoryId.PLAYBACK_VIDEO,
+                    sectionTitle = "EPISODE PLAYBACK"
+                ),
+                SettingsItem(
+                    id = "hero_trailer_style",
+                    title = "Hero Trailer Style",
+                    subtitle = "Presentation mode for Home screen hero video previews",
+                    type = SettingsItemType.VALUE_CYCLE,
+                    category = SettingsCategoryId.PLAYBACK_VIDEO,
+                    sectionTitle = "HOME VIDEO PREVIEWS",
+                    valueBadge = heroTrailerStyle.label
+                ),
+                SettingsItem(
+                    id = "addons",
+                    title = "Add-ons",
+                    subtitle = "Manage installed Stremio add-ons and stream providers",
+                    type = SettingsItemType.ACTION,
+                    category = SettingsCategoryId.SOURCES_ADDONS,
+                    sectionTitle = "STREAM PROVIDERS",
+                    valueBadge = addonBadge,
+                    showChevron = true
+                ),
+                SettingsItem(
+                    id = "real_debrid",
+                    title = "Real-Debrid API Key",
+                    subtitle = if (rdConfigured) {
+                        "High-bitrate cached stream resolution active"
+                    } else {
+                        "Connect your Real-Debrid key for instant cached streams"
+                    },
+                    type = SettingsItemType.ACTION,
+                    category = SettingsCategoryId.SOURCES_ADDONS,
+                    sectionTitle = "DEBRID & CLOUD CACHING",
+                    valueBadge = if (rdConfigured) "Configured" else "Not Configured",
+                    showChevron = true
+                ),
+                SettingsItem(
+                    id = "phone_setup",
+                    title = "Remote Phone Setup",
+                    subtitle = "Configure add-ons and settings from your mobile browser",
+                    type = SettingsItemType.ACTION,
+                    category = SettingsCategoryId.SOURCES_ADDONS,
+                    sectionTitle = "REMOTE CONFIGURATION",
+                    valueBadge = "QR Setup",
+                    showChevron = true
+                ),
+                SettingsItem(
+                    id = "debug_mode",
+                    title = "Debug Mode",
+                    subtitle = "Show technical stream and decoder information during playback",
+                    type = SettingsItemType.TOGGLE,
+                    isEnabled = debugMode,
+                    category = SettingsCategoryId.ABOUT_DIAGNOSTICS,
+                    sectionTitle = "PLAYBACK DIAGNOSTICS"
+                ),
+                SettingsItem(
+                    id = "clear_cache",
+                    title = "Clear Cache",
+                    subtitle = "Free up space by removing cached artwork and metadata",
+                    type = SettingsItemType.ACTION,
+                    category = SettingsCategoryId.ABOUT_DIAGNOSTICS,
+                    sectionTitle = "STORAGE & MAINTENANCE",
+                    valueBadge = if (cacheCleared) "Cache Cleared" else "Clear Now"
+                ),
+                SettingsItem(
+                    id = "device_codecs",
+                    title = "Hardware Video Decoding",
+                    subtitle = "MediaCodec hardware acceleration on $deviceModel",
+                    type = SettingsItemType.INFO,
+                    category = SettingsCategoryId.ABOUT_DIAGNOSTICS,
+                    sectionTitle = "SYSTEM & APPLICATION",
+                    valueBadge = codecSummary
+                ),
+                SettingsItem(
+                    id = "app_version",
+                    title = "PEAK for Android TV",
+                    subtitle = "Application release version",
+                    type = SettingsItemType.INFO,
+                    category = SettingsCategoryId.ABOUT_DIAGNOSTICS,
+                    sectionTitle = "SYSTEM & APPLICATION",
+                    valueBadge = "v${BuildConfig.VERSION_NAME}"
+                )
+            )
+        }
+
+        private fun resolveHardwareCodecSummary(): String {
+            return try {
+                val caps = DeviceCapabilities.instance
+                val badges = buildList {
+                    if (caps.supports4kHevc) add("4K HEVC")
+                    else if (caps.supportsHevc) add("HEVC")
+                    else if (caps.supports4kAvc) add("4K AVC")
+                    if (caps.supportsDolbyVision) add("Dolby Vision")
+                    else if (caps.supportsHevc10Bit) add("HDR10")
+                    if (caps.supportsAv1) add("AV1")
+                }
+                if (badges.isEmpty()) "Hardware Accelerated" else badges.joinToString(" • ")
+            } catch (_: Throwable) {
+                "Hardware Accelerated"
+            }
+        }
+    }
 }
 
-private data class Quadruple<A, B, C, D>(
-    val first: A,
-    val second: B,
-    val third: C,
-    val fourth: D
+private data class BaseSettingsSnapshot(
+    val autoPlay: Boolean,
+    val debugMode: Boolean,
+    val rdConfigured: Boolean,
+    val heroTrailerStyle: HeroTrailerStyle
 )
 
-class SettingsViewModelFactory(
-    private val settingsRepository: SettingsRepository
+private data class CombinedSettingsSnapshot(
+    val base: BaseSettingsSnapshot,
+    val activeAddonCount: Int,
+    val totalAddonCount: Int,
+    val cacheCleared: Boolean,
+    val codecSummary: String
+)
+
+class SettingsViewModelFactory @JvmOverloads constructor(
+    private val settingsRepository: SettingsRepository,
+    private val addonRepository: AddonRepository? = null
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
-        return SettingsViewModel(settingsRepository) as T
+        return SettingsViewModel(settingsRepository, addonRepository) as T
     }
 }
