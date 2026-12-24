@@ -52,6 +52,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -340,19 +341,18 @@ fun HomeScreen(
         onRowsPreviewKeyEvent = if (isTrailerEnabled) trailerPresentationState.onRowsPreviewKeyEvent else null,
         trailerOverlay = if (showTrailerOverlay) stableTrailerLayer else null
     ) { modifier ->
-        val slotHeightPx = with(LocalDensity.current) { HomeConstants.HOME_ROW_SLOT_HEIGHT.toPx() }
-        val cameraTopRowIndex by remember(cameraState, slotHeightPx) {
-            derivedStateOf {
-                if (slotHeightPx > 0f) {
-                    ((-cameraState.offsetY) / slotHeightPx).toInt().coerceAtLeast(0)
-                } else {
-                    0
-                }
+        val activeRowIndex = if (focusRowIndex >= 0) focusRowIndex else 0
+        var settledAnchorRowIndex by remember { mutableIntStateOf(activeRowIndex) }
+        LaunchedEffect(activeRowIndex, cameraState) {
+            if (settledAnchorRowIndex != activeRowIndex) {
+                withFrameNanos { }
+                snapshotFlow { cameraState.isScrolling }
+                    .first { !it }
+                settledAnchorRowIndex = activeRowIndex
             }
         }
-        val activeRowIndex = if (focusRowIndex >= 0) focusRowIndex else 0
-        val minWindowRow = minOf(activeRowIndex, cameraTopRowIndex) - 1
-        val maxWindowRow = maxOf(activeRowIndex, cameraTopRowIndex) + 2
+        val minWindowRow = minOf(activeRowIndex, settledAnchorRowIndex) - 1
+        val maxWindowRow = maxOf(activeRowIndex, settledAnchorRowIndex) + 2
         val pendingRestoreTarget = restorationTarget ?: startupFocusTarget
         val rowSlotContentHeight = HomeConstants.HOME_ROW_SLOT_HEIGHT - HomeConstants.HOME_ROW_SPACING
 

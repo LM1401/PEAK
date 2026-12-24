@@ -57,7 +57,7 @@ object PeakImageLoader {
                 .allowHardware(true)
                 .allowRgb565(true)
                 .precision(Precision.INEXACT)
-                .bitmapFactoryMaxParallelism(4)
+                .bitmapFactoryMaxParallelism(2)
                 .crossfade(false)
                 .build()
         }

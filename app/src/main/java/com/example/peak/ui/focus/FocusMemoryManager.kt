@@ -3,7 +3,6 @@ package com.example.peak.ui.focus
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableStateMapOf
 
 /**
  * Manages focus memory for rows in a TV list.
@@ -13,7 +12,7 @@ import androidx.compose.runtime.mutableStateMapOf
 @Stable
 class FocusMemoryManager {
     // Key: rowId (unique row identifier), Value: itemId (last focused item in that row)
-    private val memory = mutableStateMapOf<String, String>()
+    private val memory = HashMap<String, String>()
 
     /**
      * Saves the last focused item ID for a given row.

@@ -389,7 +389,7 @@ fun HeroSection(
 private val SHARED_STUDIO_LOGO_TRANSFORMATION =
     LogoLegibilityTransformation(liftDarkInkOnColoredLogos = true)
 
-private const val HERO_FOCUS_DEBOUNCE_MS = 100L
+private const val HERO_FOCUS_DEBOUNCE_MS = 220L
 private const val STUDIO_LOGO_MAX_WIDTH_PX = 360
 private const val STUDIO_LOGO_MAX_HEIGHT_PX = 68
 private const val DEFAULT_STUDIO_LOGO_ASPECT_RATIO = 2.2f

@@ -76,6 +76,7 @@ internal object HeroLogoTrace {
         logoAvailable: Boolean? = null,
         imageSource: ImageSource? = null
     ) {
+        if (!com.example.peak.BuildConfig.DEBUG) return
         Log.d(
             TAG,
             format(
